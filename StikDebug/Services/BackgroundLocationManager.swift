@@ -106,7 +106,7 @@ final class BackgroundLocationManager: NSObject, CLLocationManagerDelegate {
 
         showAlert(
             title: "Accès à la position refusé",
-            message: "Autorise la position sur « Toujours » dans Réglages pour que l'app reste active en arrière-plan.",
+            message: "Autorise la position sur « Toujours » dans Réglages pour que l'app reste active en arrière-plan.",
             showOk: false,
             showTryAgain: true,
             primaryButtonText: "Réglages"

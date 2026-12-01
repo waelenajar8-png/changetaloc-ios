@@ -120,7 +120,7 @@ private struct LoginView: View {
         GateBackground {
             ScrollView {
                 VStack(spacing: 28) {
-                    BrandHeader(subtitle: withPassword ? "Connecte-toi avec l'e-mail et le mot de passe de ton compte ChangeTaLoc." : "Entre l'e-mail utilisé au paiement : on t'envoie un code.")
+                    BrandHeader(subtitle: withPassword ? "Connecte-toi avec l'e-mail et le mot de passe de ton compte ChangeTaLoc." : "Entre l'e-mail utilisé au paiement : on t'envoie un code.")
                         .padding(.top, 56)
 
                     VStack(spacing: 12) {
@@ -180,7 +180,7 @@ private struct LoginView: View {
                                 errorMessage = nil
                             }
                         }
-                        Button(withPassword ? "Pas de mot de passe ? Recevoir un code par e-mail" : "Me connecter avec mon mot de passe") {
+                        Button(withPassword ? "Pas de mot de passe ? Recevoir un code par e-mail" : "Me connecter avec mon mot de passe") {
                             withPassword.toggle()
                             codeSent = false
                             code = ""
@@ -190,7 +190,7 @@ private struct LoginView: View {
                         if withPassword {
                             Link("Mot de passe oublié", destination: URL(string: "https://changetaloc.com/connexion?mode=forgot")!)
                         }
-                        Link("Pas encore abonné ? Voir les offres", destination: URL(string: "https://changetaloc.com/#tarifs")!)
+                        Link("Pas encore abonné ? Voir les offres", destination: URL(string: "https://changetaloc.com/#tarifs")!)
                     }
                     .font(.footnote)
                     .tint(brandYellow)
@@ -274,7 +274,7 @@ private struct BlockedView: View {
         case .noSubscription:
             return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur le site, puis reviens ici."
         case .trialEnded:
-            return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 48 h : tu ne paies rien."
+            return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 48 h : tu ne paies rien."
         case .paymentPending:
             return "Ton dernier paiement n'est pas passé. Mets à jour ton moyen de paiement pour retrouver l'accès."
         case .subscriptionEnded:

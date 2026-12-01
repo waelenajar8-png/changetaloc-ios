@@ -78,7 +78,7 @@ struct OnDevicePairingView: View {
                 } header: {
                     Text("Sur l'iPhone")
                 } footer: {
-                    Text("ChangeTaLoc reste active pendant que tu ouvres Réglages : le code s'affiche aussi dans une notification.")
+                    Text("ChangeTaLoc reste active pendant que tu ouvres Réglages : le code s'affiche aussi dans une notification.")
                 }
             }
             cancelSection

@@ -241,7 +241,7 @@ enum TourCatalog {
         TourCircuit(
             id: "las-vegas",
             title: "Le Strip de Las Vegas",
-            summary: "Du panneau « Welcome to Las Vegas » aux fontaines du Bellagio, jusqu'à la Strat.",
+            summary: "Du panneau « Welcome to Las Vegas » aux fontaines du Bellagio, jusqu'à la Strat.",
             mode: "car",
             stops: [
                 TourStop(name: "Welcome to Las Vegas", latitude: 36.08209, longitude: -115.17284),
@@ -353,7 +353,7 @@ struct CircuitsSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Choisis un parcours : le départ, les étapes et l'arrivée sont déjà placés. Tu peux changer le mode de déplacement, puis lancer.")
+                    Text("Choisis un parcours : le départ, les étapes et l'arrivée sont déjà placés. Tu peux changer le mode de déplacement, puis lancer.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -530,13 +530,13 @@ struct DepartureTimeSheet: View {
     private var shortcuts: [Shortcut] {
         let cal = Calendar.current
         let now = Date()
-        var list = [Shortcut(title: "Dans 1 h", date: now.addingTimeInterval(3600))]
+        var list = [Shortcut(title: "Dans 1 h", date: now.addingTimeInterval(3600))]
         if let tonight = cal.date(bySettingHour: 20, minute: 0, second: 0, of: now), tonight > now.addingTimeInterval(600) {
-            list.append(Shortcut(title: "Ce soir 20 h", date: tonight))
+            list.append(Shortcut(title: "Ce soir 20 h", date: tonight))
         }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: now) {
-            if let t8 = cal.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) { list.append(Shortcut(title: "Demain 8 h", date: t8)) }
-            if let t12 = cal.date(bySettingHour: 12, minute: 0, second: 0, of: tomorrow) { list.append(Shortcut(title: "Demain 12 h", date: t12)) }
+            if let t8 = cal.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) { list.append(Shortcut(title: "Demain 8 h", date: t8)) }
+            if let t12 = cal.date(bySettingHour: 12, minute: 0, second: 0, of: tomorrow) { list.append(Shortcut(title: "Demain 12 h", date: t12)) }
         }
         return list
     }

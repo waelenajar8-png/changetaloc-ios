@@ -24,20 +24,20 @@ private let welcomePages: [WelcomePage] = [
     WelcomePage(
         id: 1,
         systemImage: "location.fill",
-        title: "Touche « Changer ma position ici »",
-        text: "Ton iPhone se place à cet endroit. Ferme puis rouvre Snapchat ou Plans : ils affichent ta nouvelle position."
+        title: "Touche « Changer ma position ici »",
+        text: "Ton iPhone se place à cet endroit. Ferme puis rouvre Snapchat ou Plans : ils affichent ta nouvelle position."
     ),
     WelcomePage(
         id: 2,
         systemImage: "arrow.uturn.backward.circle.fill",
         title: "Reviens à ta vraie position",
-        text: "Quand tu veux, touche « Retour à ma vraie position »."
+        text: "Quand tu veux, touche « Retour à ma vraie position »."
     ),
     WelcomePage(
         id: 3,
         systemImage: "signature",
         title: "1 minute par semaine",
-        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant : tu branches ton iPhone, tu cliques sur « Mettre à jour ou renouveler » dans l'assistant, et c'est reparti. Ton abonnement n'est pas concerné."
+        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant : tu branches ton iPhone, tu cliques sur « Mettre à jour ou renouveler » dans l'assistant, et c'est reparti. Ton abonnement n'est pas concerné."
     ),
 ]
 

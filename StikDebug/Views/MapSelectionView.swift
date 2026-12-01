@@ -109,13 +109,13 @@ private enum TravelMode: String, CaseIterable, Identifiable {
     /// Vitesse moyenne affichée sous les modes, pour que le client sache à quoi s'attendre.
     func speedHint(customKmh: Double) -> String {
         switch self {
-        case .walk: return "5 km/h"
-        case .bike: return "18 km/h"
+        case .walk: return "5 km/h"
+        case .bike: return "18 km/h"
         case .moto, .car: return "Vitesse des routes"
-        case .train: return "200 km/h"
+        case .train: return "200 km/h"
         case .custom: return "\(Int(customKmh)) km/h"
-        case .boat: return "40 km/h"
-        case .plane: return "850 km/h"
+        case .boat: return "40 km/h"
+        case .plane: return "850 km/h"
         }
     }
 
@@ -2195,7 +2195,7 @@ struct LocationSimulationView: View {
     }
 
     private func legDurationText(_ duration: TimeInterval) -> String {
-        guard duration >= 60 else { return "< 1 min" }
+        guard duration >= 60 else { return "< 1 min" }
         return Self.routeDurationFormatter.string(from: duration) ?? ""
     }
 
@@ -2320,7 +2320,7 @@ struct LocationSimulationView: View {
                         }
                     }
                 } label: {
-                    Label(joystickEnabled ? "Fermer la manette" : "Manette : avancer en direct", systemImage: isTrial ? "lock.fill" : "gamecontroller.fill")
+                    Label(joystickEnabled ? "Fermer la manette" : "Manette : avancer en direct", systemImage: isTrial ? "lock.fill" : "gamecontroller.fill")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -2354,7 +2354,7 @@ struct LocationSimulationView: View {
                             }
                         }
                     }
-                    Text("Fais glisser le rond vers où tu veux aller : ta position avance en direct. Relâche pour t'arrêter.")
+                    Text("Fais glisser le rond vers où tu veux aller : ta position avance en direct. Relâche pour t'arrêter.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -2451,10 +2451,10 @@ struct LocationSimulationView: View {
                         Spacer()
                         Picker("Pause à chaque étape", selection: $stopPauseMinutes) {
                             Text("Aucune").tag(0)
-                            Text("2 min").tag(2)
-                            Text("5 min").tag(5)
-                            Text("15 min").tag(15)
-                            Text("30 min").tag(30)
+                            Text("2 min").tag(2)
+                            Text("5 min").tag(5)
+                            Text("15 min").tag(15)
+                            Text("30 min").tag(30)
                             Text("1 h").tag(60)
                         }
                         .pickerStyle(.menu)
@@ -2480,7 +2480,7 @@ struct LocationSimulationView: View {
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
                 }
-                Text("Tu es déjà au point de départ. Garde l'app ouverte : le trajet démarre tout seul.")
+                Text("Tu es déjà au point de départ. Garde l'app ouverte : le trajet démarre tout seul.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -2509,7 +2509,7 @@ struct LocationSimulationView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "clock")
-                    Text(scheduledDeparture.map { "Départ \(departureDayText($0))" } ?? "Départ : maintenant")
+                    Text(scheduledDeparture.map { "Départ \(departureDayText($0))" } ?? "Départ : maintenant")
                     Spacer()
                     Text(scheduledDeparture == nil ? "Choisir jour et heure" : "Modifier")
                         .foregroundStyle(.secondary)
@@ -3396,7 +3396,7 @@ private struct RouteSearchSheet: View {
     /// Ce qu'on peut faire avec un trajet : affiché tant qu'aucune suggestion n'est à l'écran.
     private var possibilitiesCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Une fois ton trajet créé, tu peux :")
+            Text("Une fois ton trajet créé, tu peux :")
                 .font(.subheadline.weight(.semibold))
 
             possibilityRow(
@@ -3415,7 +3415,7 @@ private struct RouteSearchSheet: View {
                 icon: "clock.fill",
                 tint: .blue,
                 title: "Programmer le départ",
-                detail: "Demain à 12 h, cette nuit… Le trajet démarre tout seul, même si tu dors."
+                detail: "Demain à 12 h, cette nuit… Le trajet démarre tout seul, même si tu dors."
             )
             possibilityRow(
                 icon: "figure.walk.motion",
@@ -3436,7 +3436,7 @@ private struct RouteSearchSheet: View {
                             .frame(width: 40, height: 40)
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Pas d'idée ? Prends un circuit tout prêt")
+                            Text("Pas d'idée ? Prends un circuit tout prêt")
                                 .font(.subheadline.weight(.semibold))
                             Text("Paris, Lyon, Marseille, Rome, Tokyo…")
                                 .font(.caption)
@@ -3865,7 +3865,7 @@ private struct UpgradeSheet: View {
                         .foregroundStyle(Color.accentColor)
                     Text("\(feature) : avec l'abonnement")
                         .font(.title2.weight(.bold))
-                    Text("Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite.")
+                    Text("Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite.")
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(unlocked, id: \.1) { item in
@@ -3880,7 +3880,7 @@ private struct UpgradeSheet: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    Text("Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : pas convaincu, résilie depuis ton compte avant la fin des 48 h et tu ne paies rien.")
+                    Text("Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : pas convaincu, résilie depuis ton compte avant la fin des 48 h et tu ne paies rien.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

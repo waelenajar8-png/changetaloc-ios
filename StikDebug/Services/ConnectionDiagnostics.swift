@@ -64,15 +64,15 @@ struct ConnectionDiagnosis: Equatable {
             }
             return String(localized: "Rebranche ton iPhone à l'ordinateur et relance l'assistant ChangeTaLoc pour refaire la liaison.")
         case .invalidAddress:
-            return String(localized: "Utilise « Réparer la connexion » dans Réglages.")
+            return String(localized: "Utilise « Réparer la connexion » dans Réglages.")
         case .deviceLocked:
             return String(localized: "Déverrouille l'iPhone et réessaie.")
         case .developerMode:
             return String(localized: "Active le mode développeur dans Réglages > Confidentialité et sécurité, puis redémarre l'iPhone comme demandé.")
         case .developerService:
-            return String(localized: "Vérifie que le mode développeur est activé, puis réessaie. Si ça continue, utilise « Réparer la connexion » dans Réglages.")
+            return String(localized: "Vérifie que le mode développeur est activé, puis réessaie. Si ça continue, utilise « Réparer la connexion » dans Réglages.")
         case .cellular:
-            return String(localized: "En 4G/5G : laisse LocalDevVPN activé, active le mode avion (glisse depuis le coin en haut à droite), reviens ici et touche Réessayer. Une fois connecté, tu peux désactiver le mode avion.")
+            return String(localized: "En 4G/5G : laisse LocalDevVPN activé, active le mode avion (glisse depuis le coin en haut à droite), reviens ici et touche Réessayer. Une fois connecté, tu peux désactiver le mode avion.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:
