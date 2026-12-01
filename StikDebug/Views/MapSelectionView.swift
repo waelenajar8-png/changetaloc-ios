@@ -1664,6 +1664,7 @@ struct LocationSimulationView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
+            BrandBar()
             TrialBadge()
             ExpiryBadge()
             if locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
@@ -3891,5 +3892,36 @@ private struct UpgradeSheet: View {
                 }
             }
         }
+    }
+}
+
+
+/// Marque toujours visible en haut à gauche de la carte : dans chaque enregistrement
+/// d'écran, on voit tout de suite que c'est ChangeTaLoc.
+private struct BrandBar: View {
+    var body: some View {
+        HStack {
+            HStack(spacing: 8) {
+                Image("StikDebug")
+                    .resizable().aspectRatio(contentMode: .fit)
+                    .frame(width: 28, height: 28)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text("ChangeTaLoc")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("changetaloc.com")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(red: 1, green: 0.9, blue: 0))
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 14)
+            .padding(.vertical, 6)
+            .background(Color.black.opacity(0.78), in: Capsule())
+            .overlay(Capsule().stroke(Color.white.opacity(0.12), lineWidth: 1))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("ChangeTaLoc")
     }
 }

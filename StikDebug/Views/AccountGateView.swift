@@ -190,7 +190,7 @@ private struct LoginView: View {
                         if withPassword {
                             Link("Mot de passe oublié", destination: URL(string: "https://changetaloc.com/connexion?mode=forgot")!)
                         }
-                        Link("Pas encore abonné ? Essai gratuit 48 h", destination: URL(string: "https://changetaloc.com/#tarifs")!)
+                        Link("Pas encore abonné ? Voir les offres", destination: URL(string: "https://changetaloc.com/#tarifs")!)
                     }
                     .font(.footnote)
                     .tint(brandYellow)
