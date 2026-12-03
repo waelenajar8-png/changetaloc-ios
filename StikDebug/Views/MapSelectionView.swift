@@ -2470,24 +2470,6 @@ struct LocationSimulationView: View {
         if hasActiveSimulation && !isRouteRunning && departureWaitTask == nil {
             VStack(spacing: 10) {
                 if joystickEnabled {
-                        stopJoystickLoop()
-                    } else {
-                        premium("La manette") {
-                            joystickEnabled = true
-                            startJoystickLoop()
-                        }
-                    }
-                } label: {
-                    Label(joystickEnabled ? "Fermer la manette" : "Manette : avancer en direct", systemImage: isTrial ? "lock.fill" : "gamecontroller.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(PressableButtonStyle())
-                .foregroundStyle(.primary)
-                .disabled(isBusy)
-
-                if joystickEnabled {
                     HStack(alignment: .center, spacing: 14) {
                         JoystickPad(vector: $joystickVector, size: 128)
                         VStack(alignment: .leading, spacing: 6) {
