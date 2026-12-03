@@ -1502,9 +1502,14 @@ struct LocationSimulationView: View {
 
     /// Icône + petit mot en dessous : sans texte, personne ne devine ce que fait chaque bouton.
     private func toolbarLabel(_ icon: String, _ title: String) -> some View {
+        // Icône dans un cadre de hauteur fixe : les icônes hautes (Trajet) ne poussent plus le texte
+        // vers le bas, et le « j » de « Trajet » n'est plus coupé par le bord du bouton.
         VStack(spacing: 1) {
             Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
+                .resizable()
+                .scaledToFit()
+                .fontWeight(.semibold)
+                .frame(width: 22, height: 16)
             Text(title)
                 .font(.system(size: 9, weight: .semibold))
                 .lineLimit(1)
