@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 2
+    static let current = 3
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -89,49 +89,57 @@ final class UpdateNotice: ObservableObject {
     }
 }
 
-struct MainTabView: View {
-    @AppStorage("primaryTabSelection") private var selection: String = AppFeature.location.id
+/// Bandeau « Nouvelle version disponible », affiché sur la carte sous la barre du haut
+/// (un safeAreaInset sur la TabView recouvrait la barre Favoris / Trajet / Circuits).
+struct UpdateBanner: View {
     @AppStorage("dismissedRelease") private var dismissedRelease = 0
     @ObservedObject private var updateNotice = UpdateNotice.shared
-    @Environment(\.scenePhase) private var scenePhase
 
-    private var showsUpdateBanner: Bool {
+    private var isVisible: Bool {
         updateNotice.latest > AppRelease.current && dismissedRelease < updateNotice.latest
     }
 
-    private var updateBanner: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "arrow.down.circle.fill")
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Nouvelle version disponible")
-                    .font(.subheadline.weight(.semibold))
-                Text("Rebranche ton iPhone à l'ordinateur et clique sur « Mettre à jour ou renouveler » dans l'assistant ChangeTaLoc.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Button {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    dismissedRelease = updateNotice.latest
+    var body: some View {
+        if isVisible {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color(red: 1.0, green: 0.9, blue: 0.0))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nouvelle version disponible")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Branche ton iPhone à l'ordinateur, ouvre l'assistant ChangeTaLoc et clique sur « Mettre à jour ou renouveler l'app ». Tes réglages et favoris sont conservés.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(0.08), in: Circle())
+                Spacer(minLength: 0)
+                Button {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        dismissedRelease = updateNotice.latest
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                }
+                .accessibilityLabel("Masquer")
             }
-            .accessibilityLabel("Masquer")
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-        .transition(.move(edge: .top).combined(with: .opacity))
     }
+}
+
+struct MainTabView: View {
+    @AppStorage("primaryTabSelection") private var selection: String = AppFeature.location.id
+    @ObservedObject private var updateNotice = UpdateNotice.shared
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var detachedFeature: AppFeature?
     @AppStorage("didShowWelcomeGuide") private var didShowWelcomeGuide = false
     @State private var didSetInitialHome = false
@@ -158,12 +166,6 @@ struct MainTabView: View {
             .onOpenURL { url in
                 handleURL(url)
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if showsUpdateBanner {
-                    updateBanner
-                }
-            }
-            .animation(.easeOut(duration: 0.25), value: showsUpdateBanner)
             .task {
                 updateNotice.refresh()
             }
