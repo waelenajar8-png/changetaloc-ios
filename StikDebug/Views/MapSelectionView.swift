@@ -3902,9 +3902,76 @@ private struct UpgradeSheet: View {
 
 /// Marque toujours visible en haut à gauche de la carte, comme LiveLoc :
 /// logo + nom, rien d'autre.
+/// Réserve de la place en haut de la pile de navigation : la barre du système (Favoris / Trajet /
+/// Circuits + recherche) descend de `height` points, alors que la carte, qui ignore les marges,
+/// continue de remplir tout l'écran derrière. Un simple safeAreaInset ne déplace pas cette barre.
+struct NavigationBarTopSpace: UIViewControllerRepresentable {
+    let height: CGFloat
+
+    func makeUIViewController(context: Context) -> Controller { Controller(height: height) }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.height = height
+        controller.apply()
+    }
+
+    final class Controller: UIViewController {
+        var height: CGFloat
+
+        init(height: CGFloat) {
+            self.height = height
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) non utilisé") }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            apply()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            apply()
+        }
+
+        func apply() {
+            var candidate: UIViewController? = parent
+            while let current = candidate, !(current is UINavigationController) {
+                candidate = current.parent
+            }
+            guard let navigation = candidate as? UINavigationController else {
+                // Pas encore rattaché : on réessaie au prochain tour.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.parent != nil, self.navigationController != nil else { return }
+                    self.apply()
+                }
+                return
+            }
+            if navigation.additionalSafeAreaInsets.top != height {
+                navigation.additionalSafeAreaInsets.top = height
+            }
+        }
+    }
+}
+
 // Pastille ChangeTaLoc tout en haut de la carte (au-dessus de Favoris / Trajet / Circuits),
 // pour que le nom de l'app se voie sur les enregistrements d'écran. Ne capte aucun toucher.
 struct BrandPill: View {
+    /// Hauteur totale de la pastille (30 de logo + 2 × 5 de marge intérieure + 2 au-dessus + 4 au-dessous).
+    static let reservedHeight: CGFloat = 46
+
     var body: some View {
         HStack(spacing: 8) {
             Image("StikDebug")
@@ -3925,6 +3992,7 @@ struct BrandPill: View {
         .frame(maxWidth: .infinity)
         .padding(.top, 2)
         .padding(.bottom, 4)
+        .frame(height: Self.reservedHeight)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("ChangeTaLoc")
