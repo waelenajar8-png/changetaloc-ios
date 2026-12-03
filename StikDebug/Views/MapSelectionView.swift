@@ -1813,8 +1813,9 @@ struct LocationSimulationView: View {
                 applySelection(bookmark.coordinate)
                 selectedPlaceName = bookmark.name
                 showBookmarks = false
-            } onSelectDestination: { coordinate in
+            } onSelectDestination: { coordinate, name in
                 applySelection(coordinate)
+                selectedPlaceName = name
                 showBookmarks = false
             } onDelete: { offsets in
                 bookmarks.remove(atOffsets: offsets)
@@ -3810,7 +3811,7 @@ private struct Destination: Identifiable {
 struct BookmarksView: View {
     @Binding var bookmarks: [LocationBookmark]
     let onSelect: (LocationBookmark) -> Void
-    let onSelectDestination: (CLLocationCoordinate2D) -> Void
+    let onSelectDestination: (CLLocationCoordinate2D, String) -> Void
     let onDelete: (IndexSet) -> Void
 
     @State private var tab = 0
@@ -3884,7 +3885,7 @@ struct BookmarksView: View {
             Section {
                 ForEach(destinations) { destination in
                     Button {
-                        onSelectDestination(destination.coordinate)
+                        onSelectDestination(destination.coordinate, destination.name)
                     } label: {
                         HStack(spacing: 12) {
                             Text(destination.flag).font(.title2)
