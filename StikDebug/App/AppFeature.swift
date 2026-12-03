@@ -128,6 +128,9 @@ enum AppFeature: String, CaseIterable, Identifiable {
             NavigationStack {
                 LocationSimulationView()
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                BrandPill()
+            }
         case .settings:
             SettingsView()
         }

@@ -1664,7 +1664,6 @@ struct LocationSimulationView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
-            BrandBar()
             TrialBadge()
             ExpiryBadge()
             if locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {
@@ -3898,21 +3897,31 @@ private struct UpgradeSheet: View {
 
 /// Marque toujours visible en haut à gauche de la carte, comme LiveLoc :
 /// logo + nom, rien d'autre.
-private struct BrandBar: View {
+// Pastille ChangeTaLoc tout en haut de la carte (au-dessus de Favoris / Trajet / Circuits),
+// pour que le nom de l'app se voie sur les enregistrements d'écran. Ne capte aucun toucher.
+struct BrandPill: View {
     var body: some View {
         HStack(spacing: 8) {
             Image("StikDebug")
                 .resizable().aspectRatio(contentMode: .fit)
                 .frame(width: 30, height: 30)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text("ChangeTaLoc")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.7), radius: 4, y: 1)
-            Spacer(minLength: 0)
+            (Text("Change").foregroundStyle(.white)
+                + Text("TaLoc").foregroundStyle(Color(red: 1.0, green: 0.9, blue: 0.0)))
+                .font(.system(size: 22, weight: .heavy))
+                .kerning(-0.4)
         }
-        .padding(.horizontal)
-        .accessibilityElement(children: .combine)
+        .padding(.leading, 6)
+        .padding(.trailing, 16)
+        .padding(.vertical, 5)
+        .background(Color.black.opacity(0.55), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color(red: 1.0, green: 0.9, blue: 0.0).opacity(0.4), lineWidth: 1))
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 3)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("ChangeTaLoc")
     }
 }
