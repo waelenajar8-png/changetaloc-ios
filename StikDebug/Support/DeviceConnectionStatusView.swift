@@ -36,7 +36,9 @@ struct DeviceConnectionStatusView: View {
                     .font(.subheadline)
             } else if !isWorking, !tunnel.isConnected {
                 // Cause encore inconnue : on donne quand même les deux gestes qui règlent presque tout.
-                Text("Vérifie que LocalDevVPN est activé. En 4G/5G, active le mode avion, puis touche Réessayer.")
+                Text(FirstConnection.done
+                     ? "Vérifie que LocalDevVPN est activé. En 4G/5G, active le mode avion, puis touche Réessayer."
+                     : "Vérifie que LocalDevVPN est activé. La première connexion se fait en Wi-Fi ; ensuite, en 4G/5G, active le mode avion, puis touche Réessayer.")
                     .font(.subheadline)
             }
             if !isWorking, !tunnel.isConnected || diagnosis != nil {

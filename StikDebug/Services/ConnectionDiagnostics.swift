@@ -2,6 +2,15 @@ import Darwin
 import Foundation
 import Network
 
+/// Vrai dès que l'iPhone a été préparé une fois (image développeur montée). La toute première
+/// préparation demande Internet (téléchargement + signature Apple) : impossible en mode avion,
+/// donc la première connexion doit se faire en Wi-Fi.
+enum FirstConnection {
+    static let key = "ctlDidMountOnce"
+    static var done: Bool { UserDefaults.standard.bool(forKey: key) }
+    static func markDone() { UserDefaults.standard.set(true, forKey: key) }
+}
+
 struct ConnectionDiagnosis: Equatable {
     enum Problem {
         case pairingFile, invalidAddress, pairingRejected, deviceLocked, developerMode
@@ -19,7 +28,7 @@ struct ConnectionDiagnosis: Equatable {
         case .deviceLocked: return String(localized: "iPhone verrouillé")
         case .developerMode: return String(localized: "Mode développeur désactivé")
         case .developerService: return String(localized: "Service développeur indisponible")
-        case .cellular: return String(localized: "Active le mode avion")
+        case .cellular: return FirstConnection.done ? String(localized: "Active le mode avion") : String(localized: "Première connexion en Wi-Fi")
         case .networkUnavailable: return String(localized: "Désactive le mode avion")
         case .noVPN: return String(localized: "Active LocalDevVPN")
         case .vpnUnresponsive: return String(localized: "LocalDevVPN ne répond pas")
@@ -35,7 +44,8 @@ struct ConnectionDiagnosis: Equatable {
         case .deviceLocked: return "lock.fill"
         case .developerMode: return "hammer.fill"
         case .developerService: return "externaldrive.badge.exclamationmark"
-        case .cellular, .networkUnavailable: return "airplane"
+        case .cellular: return FirstConnection.done ? "airplane" : "wifi"
+        case .networkUnavailable: return "airplane"
         case .noVPN, .vpnUnresponsive: return "shield.slash"
         case .serviceUnreachable: return "antenna.radiowaves.left.and.right.slash"
         case .unknown: return "exclamationmark.triangle"
@@ -72,7 +82,10 @@ struct ConnectionDiagnosis: Equatable {
         case .developerService:
             return String(localized: "Vérifie que le mode développeur est activé, puis réessaie. Si ça continue, utilise « Réparer la connexion » dans Réglages.")
         case .cellular:
-            return String(localized: "En 4G/5G : laisse LocalDevVPN activé, active le mode avion (glisse depuis le coin en haut à droite), reviens ici et touche Réessayer. Une fois connecté, tu peux désactiver le mode avion.")
+            if !FirstConnection.done {
+                return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse LocalDevVPN activé et touche Réessayer. Déjà connecté une fois en Wi-Fi ? Alors en 4G/5G : active le mode avion, reviens ici, touche Réessayer, puis désactive le mode avion.")
+            }
+            return String(localized: "En 4G/5G : laisse LocalDevVPN activé, active le mode avion (glisse depuis le coin en haut à droite), reviens ici et touche Réessayer. Une fois connecté, tu peux désactiver le mode avion. Si l'iPhone a redémarré depuis, refais la connexion en Wi-Fi.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:

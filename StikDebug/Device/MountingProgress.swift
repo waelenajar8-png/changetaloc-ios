@@ -40,6 +40,7 @@ final class MountingProgress: ObservableObject {
             DispatchQueue.main.async {
                 if status != .unreachable {
                     self.coolisMounted = status == .mounted
+                    if status == .mounted { FirstConnection.markDone() }
                 }
             }
         }
@@ -72,6 +73,7 @@ final class MountingProgress: ObservableObject {
         case .mounted:
             finishMount {
                 self.coolisMounted = true
+                FirstConnection.markDone()
             }
             return
         case .unreachable:
@@ -91,10 +93,13 @@ final class MountingProgress: ObservableObject {
         finishMount {
             if mounted {
                 self.coolisMounted = true
+                FirstConnection.markDone()
                 self.checkforMounted()
             } else if let mountError {
                 LogManager.shared.addErrorLog("Failed to mount DDI: \(mountError)")
-                showAlert(title: "Préparation de l'iPhone impossible", message: mountError, showOk: true, showTryAgain: true) { shouldTryAgain in
+                // La préparation demande Internet (signature Apple) : en mode avion, elle échoue.
+                let advice = "Cette étape a besoin d'Internet : connecte l'iPhone à un Wi-Fi (sans mode avion), laisse LocalDevVPN activé, puis touche Réessayer. Ensuite, la 4G/5G avec le mode avion suffira."
+                showAlert(title: "Préparation de l'iPhone impossible", message: advice + "\n\nDétail : " + mountError, showOk: true, showTryAgain: true) { shouldTryAgain in
                     if shouldTryAgain {
                         self.pubMount()
                     }
