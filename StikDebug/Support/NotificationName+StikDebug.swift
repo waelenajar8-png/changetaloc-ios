@@ -9,4 +9,6 @@ extension Notification.Name {
     static let pairingFileImported = Notification.Name("PairingFileImported")
     static let intentJSScriptReady = Notification.Name("intentJSScriptReady")
     static let locationTunnelConnected = Notification.Name("LocationTunnelConnected")
+    /// Onglets du bas Trajets / Circuits / Favoris : ouvrent la feuille correspondante sur la carte.
+    static let ctlOpenMapPanel = Notification.Name("CTLOpenMapPanel")
 }

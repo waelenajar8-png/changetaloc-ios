@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 5
+    static let current = 6
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -149,12 +149,19 @@ struct MainTabView: View {
         ZStack {
             Color.clear.ignoresSafeArea()
 
-            TabView(selection: $selection) {
-                ForEach(AppFeature.mainTabs) { feature in
-                    feature.destination
-                        .tabItem { Label(feature.title, systemImage: feature.systemImage) }
-                        .tag(feature.id)
+            TabView(selection: tabSelection) {
+                AppFeature.location.destination
+                    .tabItem { Label(AppFeature.location.title, systemImage: AppFeature.location.systemImage) }
+                    .tag(AppFeature.location.id)
+                // Raccourcis vers les feuilles de la carte : l'onglet reste sur « Carte ».
+                ForEach(MapPanelShortcut.allCases) { shortcut in
+                    Color.clear
+                        .tabItem { Label(shortcut.title, systemImage: shortcut.systemImage) }
+                        .tag(shortcut.tabID)
                 }
+                AppFeature.settings.destination
+                    .tabItem { Label(AppFeature.settings.title, systemImage: AppFeature.settings.systemImage) }
+                    .tag(AppFeature.settings.id)
             }
             .onAppear {
                 ensureSelectionIsValid()
@@ -220,6 +227,25 @@ struct MainTabView: View {
                 }
             }
         }
+    }
+
+    /// Sélection des onglets : Trajets / Circuits / Favoris ne changent pas d'onglet,
+    /// ils ramènent sur la carte et y ouvrent la feuille correspondante.
+    private var tabSelection: Binding<String> {
+        Binding(
+            get: { selection },
+            set: { newValue in
+                if let shortcut = MapPanelShortcut.allCases.first(where: { $0.tabID == newValue }) {
+                    let wasOnMap = selection == AppFeature.location.id
+                    selection = AppFeature.location.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (wasOnMap ? 0 : 0.35)) {
+                        NotificationCenter.default.post(name: .ctlOpenMapPanel, object: shortcut.rawValue)
+                    }
+                } else {
+                    selection = newValue
+                }
+            }
+        )
     }
 
     private func ensureSelectionIsValid() {
@@ -425,5 +451,29 @@ struct MainTabView: View {
 struct MainTabView_Previews: PreviewProvider {
     static var previews: some View {
         MainTabView()
+    }
+}
+
+/// Onglets du bas qui ouvrent une feuille de la carte au lieu d'un écran à part.
+enum MapPanelShortcut: String, CaseIterable, Identifiable {
+    case routes, circuits, favorites
+
+    var id: String { rawValue }
+    var tabID: String { "ctl-panel-" + rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .routes: return "Trajets"
+        case .circuits: return "Circuits"
+        case .favorites: return "Favoris"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .routes: return "point.topleft.down.curvedto.point.bottomright.up"
+        case .circuits: return "map"
+        case .favorites: return "star.fill"
+        }
     }
 }

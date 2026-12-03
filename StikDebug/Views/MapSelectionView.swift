@@ -1353,6 +1353,8 @@ struct LocationSimulationView: View {
     @State private var routePlaybackTask: Task<Void, Never>?
     @State private var autoReturnTask: Task<Void, Never>?
     @State private var isBusy = false
+    /// Vue satellite (photos réelles, comme Snap en mode satellite) ou plan. Satellite par défaut.
+    @AppStorage("ctlMapSatellite") private var mapSatellite = true
     /// Champ de recherche de la barre du haut : fermé dès qu'un lieu est choisi.
     @FocusState private var searchFocused: Bool
     /// Nom du lieu choisi par la recherche, affiché au-dessus des coordonnées.
@@ -1631,7 +1633,7 @@ struct LocationSimulationView: View {
                         .tint(hasActiveSimulation ? Color.accentColor : .red)
                     }
                 }
-                .mapStyle(.standard(elevation: .realistic))
+                .mapStyle(mapSatellite ? MapStyle.hybrid(elevation: .realistic) : MapStyle.standard(elevation: .realistic))
                 .onTapGesture { point in
                     // Toucher la carte pendant une recherche ferme d'abord le clavier et les suggestions.
                     if searchFocused || !searchCompleter.results.isEmpty {
@@ -1669,7 +1671,7 @@ struct LocationSimulationView: View {
 
                 Spacer()
 
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     if isImportingCoordinates {
                         ProgressView("Import des coordonnées…")
                             .font(.footnote)
@@ -1683,16 +1685,16 @@ struct LocationSimulationView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
-                .padding(16)
+                .padding(14)
                 .frame(maxWidth: 520)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.12))
                 )
                 .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-                .padding(.bottom, 16)
-                .padding(.horizontal, 14)
+                .padding(.bottom, 10)
+                .padding(.horizontal, 12)
                 .animation(.spring(response: 0.42, dampingFraction: 0.82), value: hasRouteContext)
                 .animation(.spring(response: 0.42, dampingFraction: 0.82), value: coordinate.map(CoordinateSnapshot.init))
                 .animation(.spring(response: 0.42, dampingFraction: 0.82), value: hasActiveSimulation)
@@ -1706,6 +1708,7 @@ struct LocationSimulationView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
+            topSearchBar
             UpdateBanner()
             TrialBadge()
             ExpiryBadge()
@@ -1744,43 +1747,9 @@ struct LocationSimulationView: View {
             locationConnectionNotice = nil
         }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                Button {
-                    showBookmarks = true
-                } label: {
-                    toolbarLabel("list.star", "Favoris")
-                }
-
-                Button {
-                    premium("Les trajets") { showRouteSearch = true }
-                } label: {
-                    toolbarLabel(isTrial ? "lock.fill" : "point.topleft.down.curvedto.point.bottomright.up", "Trajet")
-                }
-                .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
-
-                Button {
-                    premium("Les circuits tout prêts") { showCircuits = true }
-                } label: {
-                    toolbarLabel(isTrial ? "lock.fill" : "map", "Circuits")
-                }
-                .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
-                .accessibilityLabel("Circuits tout prêts")
-
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                TextField("Ville, adresse, lieu…", text: $searchText)
-                    .focused($searchFocused)
-                    .padding(.leading, 6)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .onChange(of: searchText) { _, newValue in
-                        searchCompleter.update(query: newValue)
-                    }
-                    .onSubmit {
-                        applyCoordinatesFromSearchText()
-                    }
-            }
+        .toolbar(.hidden, for: .navigationBar)
+        .onReceive(NotificationCenter.default.publisher(for: .ctlOpenMapPanel).receive(on: DispatchQueue.main)) { note in
+            openMapPanel(note.object as? String)
         }
         .alert(alertTitle, isPresented: $showAlert) {
             Button("OK", role: .cancel) { }
@@ -1977,7 +1946,82 @@ struct LocationSimulationView: View {
 
     // MARK: - Location
 
-    /// Ferme le clavier (FocusState + repli UIKit, le champ est dans la barre du système).
+    /// Barre du haut : recherche sur toute la largeur + bouton Satellite / Plan.
+    private var topSearchBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                TextField("Ville, adresse, lieu…", text: $searchText)
+                    .focused($searchFocused)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onChange(of: searchText) { _, newValue in
+                        searchCompleter.update(query: newValue)
+                    }
+                    .onSubmit {
+                        applyCoordinatesFromSearchText()
+                    }
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        searchCompleter.results = []
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("Effacer")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+            .modifier(GlassCapsule())
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.3)) { mapSatellite.toggle() }
+            } label: {
+                Image(systemName: mapSatellite ? "map.fill" : "globe.europe.africa.fill")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 48, height: 48)
+                    .modifier(GlassCapsule())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .foregroundStyle(.primary)
+            .accessibilityLabel(mapSatellite ? "Afficher le plan" : "Afficher la vue satellite")
+        }
+        .padding(.horizontal, 14)
+    }
+
+    /// Onglets du bas Trajets / Circuits / Favoris.
+    private func openMapPanel(_ name: String?) {
+        guard let name, let shortcut = MapPanelShortcut(rawValue: name) else { return }
+        dismissKeyboard()
+        if shortcut != .favorites, isBusy || isRouteRunning || departureWaitTask != nil {
+            alertTitle = "Un trajet est en cours"
+            alertMessage = "Arrête d'abord le trajet en cours, puis réessaie."
+            showAlert = true
+            return
+        }
+        switch shortcut {
+        case .favorites: showBookmarks = true
+        case .routes: premium("Les trajets") { showRouteSearch = true }
+        case .circuits: premium("Les circuits tout prêts") { showCircuits = true }
+        }
+    }
+
+    private func toggleJoystick() {
+        if joystickEnabled {
+            stopJoystickLoop()
+        } else {
+            premium("La manette") {
+                joystickEnabled = true
+                startJoystickLoop()
+            }
+        }
+    }
+
+    /// Ferme le clavier (FocusState + repli UIKit).
     private func dismissKeyboard() {
         searchFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -2147,27 +2191,53 @@ struct LocationSimulationView: View {
         showAlert = true
     }
 
+    private var canShowJoystick: Bool {
+        hasActiveSimulation && !isRouteRunning && departureWaitTask == nil
+    }
+
+    /// « Ferme puis rouvre Snapchat » + retour à la vraie position, sur une seule ligne.
+    private var activeFooter: some View {
+        HStack(spacing: 10) {
+            Label("Ferme puis rouvre Snapchat pour voir ta loc.", systemImage: "info.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: clear) {
+                Label("Vraie position", systemImage: "arrow.uturn.backward")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 34)
+                    .background(Color.red.opacity(0.16), in: Capsule())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .foregroundStyle(.red)
+            .disabled(!pairingExists || isBusy)
+            .accessibilityLabel("Retour à ma vraie position")
+        }
+        .transition(.opacity)
+    }
+
     @ViewBuilder
     private var pinControls: some View {
         if let coord = coordinate {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 7) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
                         Circle()
-                            .fill(hasActiveSimulation ? Color.green : Color.secondary.opacity(0.5))
-                            .frame(width: 9, height: 9)
+                            .fill(hasActiveSimulation ? Color.green : Color.secondary.opacity(0.6))
+                            .frame(width: 7, height: 7)
                             .symbolEffect(.pulse, isActive: hasActiveSimulation)
                         Text(hasActiveSimulation ? "Position changée" : "Lieu choisi")
-                            .font(.headline)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(hasActiveSimulation ? Color.green : Color.secondary)
                             .contentTransition(.opacity)
                     }
-                    if let selectedPlaceName, !selectedPlaceName.isEmpty {
-                        Text(selectedPlaceName)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                    }
+                    Text(placeTitle)
+                        .font(.headline)
+                        .lineLimit(1)
                     Text(String(format: "%.5f, %.5f", coord.latitude, coord.longitude))
-                        .font(.caption.monospaced())
+                        .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                 }
@@ -2175,97 +2245,112 @@ struct LocationSimulationView: View {
                 Button {
                     showSaveBookmark = true
                 } label: {
-                    Image(systemName: "bookmark")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 42, height: 42)
+                    Image(systemName: "star")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 38, height: 38)
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
                 .foregroundStyle(.primary)
                 .disabled(isRouteRunning)
                 .accessibilityLabel("Enregistrer ce lieu")
-            }
-
-            if hasActiveSimulation && !isRouteRunning {
-                // Sans ce rappel, beaucoup croient que ça n'a pas marché : Snap garde l'ancienne loc tant qu'il est ouvert.
-                Label("Ferme complètement Snapchat (glisse-le vers le haut), puis rouvre-le pour voir ta nouvelle loc.", systemImage: "info.circle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
-            }
-
-            Button(action: simulate) {
-                HStack(spacing: 8) {
-                    switch teleportPhase {
-                    case .running:
-                        ProgressView().tint(.black)
-                        Text("Téléportation en cours…")
-                    case .done:
-                        Image(systemName: "checkmark.circle.fill")
-                        Text("Position changée !")
-                    case .idle:
-                        if isBusy {
-                            ProgressView().tint(.black)
-                        } else {
-                            Image(systemName: "location.fill")
-                        }
-                        Text("Changer ma position ici")
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        coordinate = nil
+                        selectedPlaceName = nil
                     }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(width: 38, height: 38)
+                        .background(Color.primary.opacity(0.08), in: Circle())
                 }
-                .contentTransition(.opacity)
-                .font(.headline)
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .buttonStyle(PressableButtonStyle())
+                .foregroundStyle(.secondary)
+                .disabled(isRouteRunning || joystickEnabled)
+                .accessibilityLabel("Fermer")
             }
-            .buttonStyle(PressableButtonStyle())
-            .disabled(!pairingExists || isBusy || isLoadingRoute || teleportPhase == .running)
-            .opacity(!pairingExists ? 0.5 : 1)
+
+            HStack(spacing: 10) {
+                Button(action: simulate) {
+                    HStack(spacing: 8) {
+                        switch teleportPhase {
+                        case .running:
+                            ProgressView().tint(.black)
+                            Text("Téléportation en cours…")
+                        case .done:
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Position changée !")
+                        case .idle:
+                            if isBusy {
+                                ProgressView().tint(.black)
+                            } else {
+                                Image(systemName: "location.fill")
+                            }
+                            Text("Changer ma position ici")
+                        }
+                    }
+                    .contentTransition(.opacity)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!pairingExists || isBusy || isLoadingRoute || teleportPhase == .running)
+                .opacity(!pairingExists ? 0.5 : 1)
+
+                if canShowJoystick {
+                    Button(action: toggleJoystick) {
+                        Image(systemName: joystickEnabled ? "xmark" : (isTrial ? "lock.fill" : "gamecontroller.fill"))
+                            .font(.title3.weight(.semibold))
+                            .frame(width: 52, height: 52)
+                            .background(
+                                joystickEnabled ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.10),
+                                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            )
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .foregroundStyle(.primary)
+                    .disabled(isBusy)
+                    .accessibilityLabel(joystickEnabled ? "Fermer la manette" : "Manette : avancer en direct")
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
+            }
 
             joystickSection
 
-            if hasActiveSimulation {
-                Button(action: clear) {
-                    Label("Retour à ma vraie position", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(PressableButtonStyle())
-                .foregroundStyle(.red)
-                .disabled(!pairingExists || isBusy)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            if hasActiveSimulation && !isRouteRunning {
+                activeFooter
             }
         } else {
-            VStack(spacing: 6) {
+            HStack(spacing: 12) {
                 Image(systemName: "hand.tap.fill")
-                    .font(.title2)
+                    .font(.title3)
                     .foregroundStyle(Color.accentColor)
                     .symbolEffect(.pulse)
-                Text("Choisis où tu veux être")
-                    .font(.headline)
-                Text("Touche la carte, cherche une adresse ou ouvre les destinations.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                    .frame(width: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Choisis où tu veux être")
+                        .font(.headline)
+                    Text("Touche la carte ou cherche un lieu en haut.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
 
             if hasActiveSimulation {
-                Button(action: clear) {
-                    Label("Retour à ma vraie position", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(PressableButtonStyle())
-                .foregroundStyle(.red)
-                .disabled(!pairingExists || isBusy)
+                activeFooter
             }
         }
+    }
+
+    private var placeTitle: String {
+        if let name = selectedPlaceName, !name.isEmpty { return name }
+        return "Point sur la carte"
     }
 
     private func legDurationText(_ duration: TimeInterval) -> String {
@@ -2384,8 +2469,7 @@ struct LocationSimulationView: View {
     private var joystickSection: some View {
         if hasActiveSimulation && !isRouteRunning && departureWaitTask == nil {
             VStack(spacing: 10) {
-                Button {
-                    if joystickEnabled {
+                if joystickEnabled {
                         stopJoystickLoop()
                     } else {
                         premium("La manette") {
@@ -4088,5 +4172,16 @@ struct BrandPill: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("ChangeTaLoc")
+    }
+}
+
+/// Fond « verre » arrondi (iOS 26), matériau flou avant.
+private struct GlassCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(in: Capsule())
+        } else {
+            content.background(.regularMaterial, in: Capsule())
+        }
     }
 }
