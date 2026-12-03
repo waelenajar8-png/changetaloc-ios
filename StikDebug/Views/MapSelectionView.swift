@@ -1353,6 +1353,10 @@ struct LocationSimulationView: View {
     @State private var routePlaybackTask: Task<Void, Never>?
     @State private var autoReturnTask: Task<Void, Never>?
     @State private var isBusy = false
+    /// Champ de recherche de la barre du haut : fermé dès qu'un lieu est choisi.
+    @FocusState private var searchFocused: Bool
+    /// Nom du lieu choisi par la recherche, affiché au-dessus des coordonnées.
+    @State private var selectedPlaceName: String?
     /// Retour visuel du bouton « Changer ma position ici » : en cours, puis réussi.
     private enum TeleportPhase { case idle, running, done }
     @State private var teleportPhase: TeleportPhase = .idle
@@ -1629,6 +1633,12 @@ struct LocationSimulationView: View {
                 }
                 .mapStyle(.standard(elevation: .realistic))
                 .onTapGesture { point in
+                    // Toucher la carte pendant une recherche ferme d'abord le clavier et les suggestions.
+                    if searchFocused || !searchCompleter.results.isEmpty {
+                        dismissKeyboard()
+                        searchCompleter.results = []
+                        return
+                    }
                     if let loc = proxy.convert(point, from: .local) {
                         applySelection(loc)
                     }
@@ -1760,6 +1770,7 @@ struct LocationSimulationView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 TextField("Ville, adresse, lieu…", text: $searchText)
+                    .focused($searchFocused)
                     .padding(.leading, 6)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
@@ -1800,6 +1811,7 @@ struct LocationSimulationView: View {
         .sheet(isPresented: $showBookmarks) {
             BookmarksView(bookmarks: $bookmarks) { bookmark in
                 applySelection(bookmark.coordinate)
+                selectedPlaceName = bookmark.name
                 showBookmarks = false
             } onSelectDestination: { coordinate in
                 applySelection(coordinate)
@@ -1964,21 +1976,34 @@ struct LocationSimulationView: View {
 
     // MARK: - Location
 
+    /// Ferme le clavier (FocusState + repli UIKit, le champ est dans la barre du système).
+    private func dismissKeyboard() {
+        searchFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func selectSearchResult(_ result: MKLocalSearchCompletion) {
         searchText = ""
         searchCompleter.results = []
+        dismissKeyboard()
 
         let request = MKLocalSearch.Request(completion: result)
         MKLocalSearch(request: request).start { response, _ in
             DispatchQueue.main.async {
                 if let item = response?.mapItems.first {
                     applySelection(item.placemark.coordinate)
+                    selectedPlaceName = item.name ?? result.title
+                } else {
+                    alertTitle = "Lieu introuvable"
+                    alertMessage = "Impossible d'ouvrir « \(result.title) ». Réessaie ou choisis une autre suggestion."
+                    showAlert = true
                 }
             }
         }
     }
 
     private func applyCoordinatesFromSearchText() {
+        dismissKeyboard()
         let importedCoordinates = CoordinateImportParser.parseInline(searchText)
         guard importedCoordinates.isEmpty else {
             searchText = ""
@@ -2007,6 +2032,7 @@ struct LocationSimulationView: View {
                 searchText = ""
                 searchCompleter.results = []
                 applySelection(item.placemark.coordinate)
+                selectedPlaceName = item.name ?? query
             }
         }
     }
@@ -2133,6 +2159,11 @@ struct LocationSimulationView: View {
                         Text(hasActiveSimulation ? "Position changée" : "Lieu choisi")
                             .font(.headline)
                             .contentTransition(.opacity)
+                    }
+                    if let selectedPlaceName, !selectedPlaceName.isEmpty {
+                        Text(selectedPlaceName)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
                     }
                     Text(String(format: "%.5f, %.5f", coord.latitude, coord.longitude))
                         .font(.caption.monospaced())
@@ -2978,6 +3009,7 @@ struct LocationSimulationView: View {
             resetRouteSelection()
         }
         self.coordinate = coordinate
+        selectedPlaceName = nil
     }
 
     private func resetRouteSelection() {
