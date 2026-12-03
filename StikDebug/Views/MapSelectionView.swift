@@ -1353,6 +1353,9 @@ struct LocationSimulationView: View {
     @State private var routePlaybackTask: Task<Void, Never>?
     @State private var autoReturnTask: Task<Void, Never>?
     @State private var isBusy = false
+    /// Retour visuel du bouton « Changer ma position ici » : en cours, puis réussi.
+    private enum TeleportPhase { case idle, running, done }
+    @State private var teleportPhase: TeleportPhase = .idle
     @State private var isLoadingRoute = false
     @State private var isPrefetchingRouteSpeeds = false
     @State private var isImportingCoordinates = false
@@ -1529,37 +1532,61 @@ struct LocationSimulationView: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
+    /// Suggestions de recherche. Une `List` dans ce VStack se tassait sur une seule ligne coupée :
+    /// on empile les lignes nous-mêmes, à leur hauteur naturelle (6 au maximum).
     private var searchResultsListBase: some View {
-        List(searchCompleter.results.prefix(8), id: \.self) { result in
-            Button {
-                selectSearchResult(result)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(result.title)
-                        .font(.subheadline)
-                    if !result.subtitle.isEmpty {
-                        Text(result.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        let results = Array(searchCompleter.results.prefix(6))
+        return VStack(spacing: 0) {
+            ForEach(Array(results.enumerated()), id: \.offset) { index, result in
+                Button {
+                    selectSearchResult(result)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: result.subtitle.isEmpty ? "magnifyingglass" : "mappin.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(result.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if !result.subtitle.isEmpty {
+                                Text(result.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if index < results.count - 1 {
+                    Divider().padding(.leading, 52)
                 }
             }
         }
-        .listStyle(.plain)
-        .frame(maxHeight: 350)
-        .scrollDisabled(true)
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .frame(maxWidth: 520)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
     private var searchResultsList: some View {
-        if #available(iOS 26, *) {
-            searchResultsListBase
-                .glassEffect(in: .rect(cornerRadius: 12))
-        } else {
-            searchResultsListBase
+        Group {
+            if #available(iOS 26, *) {
+                searchResultsListBase
+                    .glassEffect(in: .rect(cornerRadius: 16))
+            } else {
+                searchResultsListBase
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
     }
 
     var body: some View {
@@ -2139,20 +2166,30 @@ struct LocationSimulationView: View {
 
             Button(action: simulate) {
                 HStack(spacing: 8) {
-                    if isBusy {
+                    switch teleportPhase {
+                    case .running:
                         ProgressView().tint(.black)
-                    } else {
-                        Image(systemName: "location.fill")
+                        Text("Téléportation en cours…")
+                    case .done:
+                        Image(systemName: "checkmark.circle.fill")
+                        Text("Position changée !")
+                    case .idle:
+                        if isBusy {
+                            ProgressView().tint(.black)
+                        } else {
+                            Image(systemName: "location.fill")
+                        }
+                        Text("Changer ma position ici")
                     }
-                    Text("Changer ma position ici")
                 }
+                .contentTransition(.opacity)
                 .font(.headline)
                 .foregroundStyle(.black)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(PressableButtonStyle())
-            .disabled(!pairingExists || isBusy || isLoadingRoute)
+            .disabled(!pairingExists || isBusy || isLoadingRoute || teleportPhase == .running)
             .opacity(!pairingExists ? 0.5 : 1)
 
             joystickSection
@@ -2761,6 +2798,8 @@ struct LocationSimulationView: View {
 
     private func simulate() {
         guard pairingExists, let coord = coordinate, !isBusy else { return }
+        let startedAt = Date()
+        withAnimation(.easeInOut(duration: 0.2)) { teleportPhase = .running }
         runLocationCommand(
             errorTitle: "Changement impossible",
             errorMessage: { code in
@@ -2772,6 +2811,24 @@ struct LocationSimulationView: View {
             beginBackgroundTask()
             LocationSimulationSession.shared.clearRoute()
             startResendLoop(with: coord)
+            showTeleportSuccess(at: coord, startedAt: startedAt)
+        }
+    }
+
+    /// « Téléportation en cours… » reste visible au moins un instant, puis « Position changée ! »
+    /// et la carte revient en douceur sur le point, un peu plus près.
+    private func showTeleportSuccess(at coord: CLLocationCoordinate2D, startedAt: Date) {
+        let wait = max(0, 0.9 - Date().timeIntervalSince(startedAt))
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            withAnimation(.easeInOut(duration: 0.25)) { teleportPhase = .done }
+            withAnimation(.smooth(duration: 1.4)) {
+                position = .camera(MapCamera(centerCoordinate: coord, distance: 650, heading: 0, pitch: 40))
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                if teleportPhase == .done {
+                    withAnimation(.easeInOut(duration: 0.3)) { teleportPhase = .idle }
+                }
+            }
         }
     }
 
@@ -2817,6 +2874,7 @@ struct LocationSimulationView: View {
                     connectionErrorMessage = nil
                     onSuccess()
                 } else {
+                    teleportPhase = .idle
                     alertTitle = errorTitle
                     alertMessage = errorMessage(code)
                     connectionErrorMessage = "Code \(code): \(alertMessage)"
