@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 6
+    static let current = 7
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -235,6 +235,7 @@ struct MainTabView: View {
         Binding(
             get: { selection },
             set: { newValue in
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 if let shortcut = MapPanelShortcut.allCases.first(where: { $0.tabID == newValue }) {
                     let wasOnMap = selection == AppFeature.location.id
                     selection = AppFeature.location.id

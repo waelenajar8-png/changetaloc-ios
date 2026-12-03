@@ -1292,6 +1292,11 @@ final class LocationSearchCompleter: NSObject, ObservableObject, MKLocalSearchCo
         completer.resultTypes = [.address, .pointOfInterest]
     }
 
+    /// Les suggestions privilégient la zone affichée sur la carte (simple préférence, pas un filtre).
+    func setRegion(_ region: MKCoordinateRegion) {
+        completer.region = region
+    }
+
     func update(query: String) {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             results = []
@@ -1542,7 +1547,29 @@ struct LocationSimulationView: View {
     /// on empile les lignes nous-mêmes, à leur hauteur naturelle (6 au maximum).
     private var searchResultsListBase: some View {
         let results = Array(searchCompleter.results.prefix(6))
+        let typed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return VStack(spacing: 0) {
+            if results.isEmpty {
+                Button {
+                    applyCoordinatesFromSearchText()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.title3)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: 26)
+                        Text("Rechercher « \(typed) »")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
             ForEach(Array(results.enumerated()), id: \.offset) { index, result in
                 Button {
                     selectSearchResult(result)
@@ -1648,6 +1675,14 @@ struct LocationSimulationView: View {
                 .mapControls {
                     MapCompass()
                 }
+                .onMapCameraChange(frequency: .onEnd) { context in
+                    searchCompleter.setRegion(context.region)
+                }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 12).onChanged { _ in
+                        if searchFocused { dismissKeyboard() }
+                    }
+                )
             }
                 .ignoresSafeArea()
                 .onChange(of: coordinate.map(CoordinateSnapshot.init)) { _, new in
@@ -1665,12 +1700,13 @@ struct LocationSimulationView: View {
                 }
 
             VStack(spacing: 0) {
-                if !searchCompleter.results.isEmpty {
+                if showsSearchPanel {
                     searchResultsList
                 }
 
                 Spacer()
 
+                if !searchFocused {
                 VStack(spacing: 10) {
                     if isImportingCoordinates {
                         ProgressView("Import des coordonnées…")
@@ -1704,7 +1740,12 @@ struct LocationSimulationView: View {
                 .sensoryFeedback(.selection, trigger: coordinate.map(CoordinateSnapshot.init))
                 .sensoryFeedback(.selection, trigger: travelModeRaw)
                 .sensoryFeedback(.error, trigger: showAlert) { _, shown in shown }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            // Le panneau reste en bas (derrière le clavier) au lieu de remonter par-dessus la carte.
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .animation(.easeInOut(duration: 0.2), value: searchFocused)
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 8) {
@@ -1977,7 +2018,19 @@ struct LocationSimulationView: View {
             .padding(.horizontal, 14)
             .frame(height: 48)
             .modifier(GlassCapsule())
+            .onTapGesture { searchFocused = true }
 
+            if searchFocused {
+                Button("Annuler") {
+                    searchText = ""
+                    searchCompleter.results = []
+                    dismissKeyboard()
+                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 4)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
             Button {
                 withAnimation(.easeInOut(duration: 0.3)) { mapSatellite.toggle() }
             } label: {
@@ -1989,8 +2042,16 @@ struct LocationSimulationView: View {
             .buttonStyle(PressableButtonStyle())
             .foregroundStyle(.primary)
             .accessibilityLabel(mapSatellite ? "Afficher le plan" : "Afficher la vue satellite")
+            }
         }
         .padding(.horizontal, 14)
+        .animation(.easeInOut(duration: 0.2), value: searchFocused)
+    }
+
+    /// Suggestions visibles : dès qu'il y en a, ou pendant la saisie (indice « Rechercher … »).
+    private var showsSearchPanel: Bool {
+        !searchCompleter.results.isEmpty
+            || (searchFocused && searchText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2)
     }
 
     /// Onglets du bas Trajets / Circuits / Favoris.
@@ -2011,6 +2072,7 @@ struct LocationSimulationView: View {
     }
 
     private func toggleJoystick() {
+        dismissKeyboard()
         if joystickEnabled {
             stopJoystickLoop()
         } else {
@@ -2243,6 +2305,8 @@ struct LocationSimulationView: View {
                 }
                 Spacer(minLength: 0)
                 Button {
+                    dismissKeyboard()
+                    newBookmarkName = selectedPlaceName ?? ""
                     showSaveBookmark = true
                 } label: {
                     Image(systemName: "star")
@@ -2895,6 +2959,7 @@ struct LocationSimulationView: View {
     }
 
     private func simulate() {
+        dismissKeyboard()
         guard pairingExists, let coord = coordinate, !isBusy else { return }
         let startedAt = Date()
         withAnimation(.easeInOut(duration: 0.2)) { teleportPhase = .running }
@@ -2984,6 +3049,7 @@ struct LocationSimulationView: View {
     }
 
     private func clear() {
+        dismissKeyboard()
         guard pairingExists, !isBusy else { return }
         cancelScheduledDeparture()
         stopJoystickLoop()
@@ -3517,10 +3583,12 @@ private struct RouteSearchSheet: View {
                         }
                     }
                     .frame(maxHeight: 260)
+                    .scrollDismissesKeyboard(.immediately)
                 } else {
                     ScrollView {
                         possibilitiesCard
                     }
+                    .scrollDismissesKeyboard(.immediately)
                     .scrollIndicators(.hidden)
                 }
 
@@ -3970,6 +4038,7 @@ struct BookmarksView: View {
             }
         }
         .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filtrer les destinations")
+        .scrollDismissesKeyboard(.immediately)
     }
 
     private var bookmarkList: some View {
@@ -3978,7 +4047,7 @@ struct BookmarksView: View {
                 ContentUnavailableView(
                     "Aucun favori",
                     systemImage: "bookmark.slash",
-                    description: Text("Touche la carte puis l'icône de favori pour enregistrer un lieu.")
+                    description: Text("Choisis un lieu sur la carte puis touche l'étoile ☆ pour l'enregistrer ici.")
                 )
             } else {
                 List {

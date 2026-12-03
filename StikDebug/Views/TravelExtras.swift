@@ -424,6 +424,10 @@ struct StopSearchSheet: View {
                         .onChange(of: query) { _, newValue in
                             completer.update(query: newValue)
                         }
+                        .onSubmit {
+                            // « Rechercher » prend la première suggestion.
+                            if let first = completer.results.first { resolve(first) }
+                        }
                 } footer: {
                     Text("Le trajet passera par ce lieu, dans l'ordre où tu ajoutes les étapes.")
                 }
@@ -477,11 +481,13 @@ struct StopSearchSheet: View {
                     Button("Annuler") { dismiss() }
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .onAppear { isFocused = true }
         }
     }
 
     private func resolve(_ completion: MKLocalSearchCompletion) {
+        isFocused = false
         isResolving = true
         errorMessage = nil
         MKLocalSearch(request: MKLocalSearch.Request(completion: completion)).start { response, _ in
