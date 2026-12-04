@@ -272,9 +272,9 @@ private struct BlockedView: View {
     private var message: String {
         switch reason {
         case .noSubscription:
-            return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur le site, puis reviens ici."
+            return "Ton compte n'a pas encore d'abonnement. L'app iPhone (sans PC ni câble) vient avec l'abonnement : choisis ta formule sur changetaloc.com, puis reviens ici. Tu veux d'abord essayer ? L'essai gratuit (0 € aujourd'hui) se fait depuis l'assistant sur ordinateur."
         case .trialEnded:
-            return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 48 h : tu ne paies rien."
+            return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 24 h : tu ne paies rien."
         case .paymentPending:
             return "Ton dernier paiement n'est pas passé. Mets à jour ton moyen de paiement pour retrouver l'accès."
         case .subscriptionEnded:
