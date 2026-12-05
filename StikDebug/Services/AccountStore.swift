@@ -33,6 +33,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var email: String?
     @Published private(set) var status: String?
     @Published private(set) var trialSecondsLeft: Int?
+    /// Offre du compte (mensuel, trimestriel, illimite…) et fonctions débloquées, envoyées par le site depuis le 5 déc. 2026.
+    @Published private(set) var tier: String?
+    @Published private(set) var allowed: Set<String>?
     /// L'essai est un compte à rebours qui démarre à la première téléportation, puis continue même position réelle.
     @Published private(set) var trialStarted = false
     @Published private(set) var buyURL: URL = AccountStore.defaultBuyURL
@@ -54,6 +57,8 @@ final class AccountStore: ObservableObject {
         var status: String?
         var trialSecondsLeft: Int?
         var date: Date
+        var tier: String?
+        var allowed: [String]?
     }
 
     private enum RequestError: Error {
@@ -85,8 +90,25 @@ final class AccountStore: ObservableObject {
             // On rouvre l'app sans attendre le réseau ; la vérification suit juste après.
             status = decision.status
             trialSecondsLeft = decision.trialSecondsLeft
+            tier = decision.tier
+            allowed = decision.allowed.map(Set.init)
             state = (decision.trialSecondsLeft ?? 1) > 0 ? .allowed : .blocked(.trialEnded)
         }
+    }
+
+    /// Fonction débloquée pour ce compte ? Sans liste du site (ancienne réponse) : tout pour un abonné, rien de plus pendant l'essai.
+    func can(_ feature: String) -> Bool {
+        if let allowed { return allowed.contains(feature) }
+        return status != "trialing"
+    }
+
+    /// Offre la moins chère qui débloque une fonction (même découpage que le site, lib/entitlements.ts).
+    static func tierName(for feature: String) -> String {
+        let base: Set<String> = ["teleport", "unlimited", "iphone_app", "natural", "favorites", "auto_return", "trips_basic"]
+        let fun: Set<String> = ["trips_all", "plane", "joystick", "circuits", "fake_trip", "events", "discreet_return"]
+        if base.contains(feature) { return "Mensuel" }
+        if fun.contains(feature) { return "Trimestriel" }
+        return "Illimité"
     }
 
     // MARK: - Cycle de vie
@@ -242,12 +264,15 @@ final class AccountStore: ObservableObject {
         trialStarted = json["trial_started"] as? Bool ?? false
         status = newStatus
         trialSecondsLeft = left
+        let newAllowed = json["allowed"] as? [String]
+        tier = json["tier"] as? String
+        allowed = newAllowed.map(Set.init)
         if let text = json["buy_url"] as? String, let url = URL(string: text), url.host == Self.siteURL.host {
             buyURL = url
         } else {
             buyURL = Self.defaultBuyURL
         }
-        saveDecision(Decision(access: access, status: newStatus, trialSecondsLeft: left, date: Date()))
+        saveDecision(Decision(access: access, status: newStatus, trialSecondsLeft: left, date: Date(), tier: tier, allowed: newAllowed))
 
         if access {
             state = .allowed

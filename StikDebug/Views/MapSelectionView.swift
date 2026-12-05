@@ -1331,15 +1331,25 @@ struct LocationSimulationView: View {
     @ObservedObject private var account = AccountStore.shared
     private var isTrial: Bool { account.status == "trialing" }
     @State private var lockedFeature: String?
+    @State private var lockedKey: String?
     private var showUpgrade: Binding<Bool> {
         Binding(get: { lockedFeature != nil }, set: { if !$0 { lockedFeature = nil } })
     }
-    /// Lance une fonction réservée à l'abonnement, ou propose de tout débloquer pendant l'essai.
-    private func premium(_ feature: String, _ action: () -> Void) {
-        if isTrial {
-            lockedFeature = feature
-        } else {
+    /// Lance la fonction si l'offre du compte l'inclut ; sinon, explique quelle offre la débloque.
+    private func premium(_ feature: String, _ key: String, _ action: () -> Void) {
+        if account.can(key) {
             action()
+        } else {
+            lockedKey = key
+            lockedFeature = feature
+        }
+    }
+    /// Fonction nécessaire pour un mode de trajet.
+    private func featureKey(for mode: TravelMode) -> String {
+        switch mode {
+        case .moto, .train, .boat: return "trips_all"
+        case .plane: return "plane"
+        default: return "trips_basic"
         }
     }
     @State private var showConnectedStatus = true
@@ -1813,8 +1823,9 @@ struct LocationSimulationView: View {
             Text("Donne un nom à ce lieu.")
         }
         .sheet(isPresented: showUpgrade) {
-            UpgradeSheet(feature: lockedFeature ?? "Cette fonction", buyURL: account.buyURL) {
+            UpgradeSheet(feature: lockedFeature ?? "Cette fonction", tierName: AccountStore.tierName(for: lockedKey ?? "trips_all"), isTrial: isTrial, buyURL: isTrial ? account.buyURL : URL(string: "https://changetaloc.com/tarifs")!) {
                 lockedFeature = nil
+                lockedKey = nil
             }
             .presentationDetents([.medium, .large])
         }
@@ -2066,8 +2077,8 @@ struct LocationSimulationView: View {
         }
         switch shortcut {
         case .favorites: showBookmarks = true
-        case .routes: premium("Les trajets") { showRouteSearch = true }
-        case .circuits: premium("Les circuits tout prêts") { showCircuits = true }
+        case .routes: premium("Les trajets", "trips_basic") { showRouteSearch = true }
+        case .circuits: premium("Les circuits tout prêts", "circuits") { showCircuits = true }
         }
     }
 
@@ -2076,7 +2087,7 @@ struct LocationSimulationView: View {
         if joystickEnabled {
             stopJoystickLoop()
         } else {
-            premium("La manette") {
+            premium("La manette", "joystick") {
                 joystickEnabled = true
                 startJoystickLoop()
             }
@@ -2611,9 +2622,9 @@ struct LocationSimulationView: View {
                         .font(.footnote.weight(.semibold))
                     Spacer()
                     Button {
-                        showStopSearch = true
+                        premium("Les étapes", "itinerary_pro") { showStopSearch = true }
                     } label: {
-                        Label("Ajouter une étape", systemImage: "plus")
+                        Label(account.can("itinerary_pro") ? "Ajouter une étape" : "Ajouter une étape 🔒", systemImage: "plus")
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 10)
                             .frame(minHeight: 30)
@@ -2709,7 +2720,7 @@ struct LocationSimulationView: View {
             }
         } else if !isRouteRunning {
             Button {
-                showDeparturePicker = true
+                premium("Le départ programmé", "scheduled") { showDeparturePicker = true }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "clock")
@@ -2789,6 +2800,11 @@ struct LocationSimulationView: View {
     /// Charge un circuit tout prêt : départ, étapes, arrivée et mode conseillé.
     private func loadCircuit(_ circuit: TourCircuit) {
         guard !isRouteRunning, circuit.stops.count >= 2 else { return }
+        if circuit.mode == "boat" && !account.can("luxury_boats") {
+            lockedKey = "luxury_boats"
+            lockedFeature = "Les circuits en bateau de luxe"
+            return
+        }
         stopJoystickLoop()
         resetRouteSelection()
         coordinate = nil
@@ -2828,7 +2844,7 @@ struct LocationSimulationView: View {
                     ForEach(TravelMode.allCases) { mode in
                         let selected = mode.rawValue == travelModeRaw
                         Button {
-                            travelModeRaw = mode.rawValue
+                            premium(mode.title, featureKey(for: mode)) { travelModeRaw = mode.rawValue }
                         } label: {
                             VStack(spacing: 4) {
                                 Image(systemName: mode.systemImage)
@@ -3088,7 +3104,7 @@ struct LocationSimulationView: View {
         simulatedCoordinate = coordinate
         LocationSimulationSession.shared.startResending(at: coordinate) {
             // Micro-mouvements : la position bouge de quelques mètres, comme un vrai téléphone posé.
-            let target = UserDefaults.standard.bool(forKey: "microMovements") && AccountStore.shared.status != "trialing"
+            let target = UserDefaults.standard.bool(forKey: "microMovements") && AccountStore.shared.can("natural")
                 ? jitteredCoordinate(around: coordinate)
                 : coordinate
             LocationSimulationCommandQueue.shared.async {
@@ -3113,7 +3129,7 @@ struct LocationSimulationView: View {
     private func scheduleAutoReturn() {
         autoReturnTask?.cancel()
         autoReturnTask = nil
-        let minutes = UserDefaults.standard.integer(forKey: "autoReturnMinutes")
+        let minutes = AccountStore.shared.can("auto_return") ? UserDefaults.standard.integer(forKey: "autoReturnMinutes") : 0
         guard minutes > 0, AccountStore.shared.status != "trialing" else { return }
         autoReturnTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
@@ -4075,6 +4091,8 @@ struct BookmarksView: View {
 /// Pendant l'essai : explique ce que l'abonnement débloque et ouvre le paiement immédiat sur le site.
 private struct UpgradeSheet: View {
     let feature: String
+    var tierName: String = "Trimestriel"
+    var isTrial: Bool = true
     let buyURL: URL
     let onClose: () -> Void
 
@@ -4094,9 +4112,9 @@ private struct UpgradeSheet: View {
                     Image(systemName: "lock.open.fill")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
-                    Text("\(feature) : avec l'abonnement")
+                    Text(isTrial ? "\(feature) : avec l'abonnement" : "\(feature) : inclus dans le \(tierName)")
                         .font(.title2.weight(.bold))
-                    Text("Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite.")
+                    Text(isTrial ? "Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite." : "Passe au \(tierName) sur changetaloc.com : ton abonnement actuel s'arrête dès que le paiement passe, tu n'es jamais prélevé deux fois.")
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(unlocked, id: \.1) { item in
@@ -4105,13 +4123,13 @@ private struct UpgradeSheet: View {
                         }
                     }
                     Link(destination: buyURL) {
-                        Text("Passer à l'abonnement maintenant")
+                        Text(isTrial ? "Passer à l'abonnement maintenant" : "Passer au \(tierName)")
                             .font(.headline)
                             .foregroundStyle(.black)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    Text("Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : pas convaincu, résilie depuis ton compte avant la fin des 24 h et tu ne paies rien.")
+                    Text(isTrial ? "Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : pas convaincu, résilie depuis ton compte avant la fin des 24 h et tu ne paies rien." : "Sans engagement. L'Illimité se paie une seule fois, à vie.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -4119,7 +4137,7 @@ private struct UpgradeSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Continuer l'essai", action: onClose)
+                    Button(isTrial ? "Continuer l'essai" : "Plus tard", action: onClose)
                 }
             }
         }
