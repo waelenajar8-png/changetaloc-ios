@@ -457,7 +457,8 @@ struct MainTabView_Previews: PreviewProvider {
 
 /// Onglets du bas qui ouvrent une feuille de la carte au lieu d'un écran à part.
 enum MapPanelShortcut: String, CaseIterable, Identifiable {
-    case routes, circuits, favorites
+    // Les circuits s'ouvrent depuis Trajets ; leur onglet laisse la place aux Événements en direct (5 déc. 2026).
+    case routes, events, favorites
 
     var id: String { rawValue }
     var tabID: String { "ctl-panel-" + rawValue }
@@ -465,7 +466,7 @@ enum MapPanelShortcut: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .routes: return "Trajets"
-        case .circuits: return "Circuits"
+        case .events: return "Événements"
         case .favorites: return "Favoris"
         }
     }
@@ -473,7 +474,7 @@ enum MapPanelShortcut: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .routes: return "point.topleft.down.curvedto.point.bottomright.up"
-        case .circuits: return "map"
+        case .events: return "ticket.fill"
         case .favorites: return "star.fill"
         }
     }

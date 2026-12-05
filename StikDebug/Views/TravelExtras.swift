@@ -626,3 +626,109 @@ func departureCountdownText(until date: Date, now: Date) -> String {
     if minutes > 0 { return "\(minutes) min \(String(format: "%02d", rest)) s" }
     return "\(rest) s"
 }
+
+
+// MARK: - Événements en direct (Trimestriel et plus)
+
+/// Concerts et matchs à buzz de la semaine, lus sur changetaloc.com/api/events.
+struct LiveEvent: Decodable, Identifiable {
+    let id: String
+    let title: String
+    let kind: String
+    let venue: String
+    let city: String
+    let lat: Double
+    let lon: Double
+    let start: String
+    let end: String
+    let approx: Bool?
+    let live: Bool?
+
+    var whenText: String {
+        if live == true { return "En ce moment" }
+        let iso = ISO8601DateFormatter()
+        guard let date = iso.date(from: start) else { return "" }
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "fr_FR")
+        day.dateFormat = approx == true ? "EEE d MMM' · soirée'" : "EEE d MMM' · 'HH'h'mm"
+        return day.string(from: date)
+    }
+
+    var systemImage: String {
+        switch kind {
+        case "match": return "sportscourt.fill"
+        case "festival": return "party.popper.fill"
+        case "show": return "sparkles"
+        default: return "music.mic"
+        }
+    }
+}
+
+struct EventsSheet: View {
+    let onSelect: (String, CLLocationCoordinate2D) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var events: [LiveEvent]?
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Les concerts et matchs dont tout le monde parle cette semaine. Choisis-en un et fais comme si tu y étais, pile pendant l'événement.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let events {
+                    if events.isEmpty {
+                        Text("Pas d'événement pour l'instant : la liste est mise à jour chaque semaine.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(events) { event in
+                        Button {
+                            onSelect("\(event.title) — \(event.venue)", CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon))
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: event.systemImage)
+                                    .font(.title3)
+                                    .frame(width: 32)
+                                    .foregroundStyle(Color.accentColor)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(event.title).font(.headline)
+                                    Text("\(event.live == true ? "🔴 " : "")\(event.venue), \(event.city) · \(event.whenText)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                } else if failed {
+                    Text("Impossible de charger les événements. Vérifie ta connexion et réessaie.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle("Événements en direct")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+            .task { await load() }
+        }
+    }
+
+    private struct Payload: Decodable { let events: [LiveEvent] }
+
+    private func load() async {
+        guard let url = URL(string: "https://changetaloc.com/api/events") else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            events = try JSONDecoder().decode(Payload.self, from: data).events
+        } catch {
+            failed = true
+        }
+    }
+}

@@ -1404,6 +1404,13 @@ struct LocationSimulationView: View {
     @AppStorage("stopPauseMinutes") private var stopPauseMinutes = 0
     @State private var showStopSearch = false
     @State private var showCircuits = false
+    @State private var showEvents = false
+    /// « Ma maison » : point de départ du faux voyage et d'arrivée du retour discret.
+    @AppStorage("homeLatitude") private var homeLatitude: Double = 0
+    @AppStorage("homeLongitude") private var homeLongitude: Double = 0
+    private var homeCoordinate: CLLocationCoordinate2D? {
+        homeLatitude == 0 && homeLongitude == 0 ? nil : CLLocationCoordinate2D(latitude: homeLatitude, longitude: homeLongitude)
+    }
     @State private var showDeparturePicker = false
     @State private var scheduledDeparture: Date?
     @State private var departureWaitTask: Task<Void, Never>?
@@ -1860,6 +1867,14 @@ struct LocationSimulationView: View {
                 refreshRoute()
             }
         }
+        .sheet(isPresented: $showEvents) {
+            EventsSheet { title, eventCoordinate in
+                showEvents = false
+                applySelection(eventCoordinate)
+                selectedPlaceName = title
+            }
+            .presentationDetents([.medium, .large])
+        }
         .sheet(isPresented: $showCircuits) {
             CircuitsSheet { circuit in
                 showCircuits = false
@@ -2078,7 +2093,7 @@ struct LocationSimulationView: View {
         switch shortcut {
         case .favorites: showBookmarks = true
         case .routes: premium("Les trajets", "trips_basic") { showRouteSearch = true }
-        case .circuits: premium("Les circuits tout prêts", "circuits") { showCircuits = true }
+        case .events: premium("Les événements en direct", "events") { showEvents = true }
         }
     }
 
@@ -2395,6 +2410,10 @@ struct LocationSimulationView: View {
                 }
             }
 
+            if !isRouteRunning {
+                travelShortcuts
+            }
+
             joystickSection
 
             if hasActiveSimulation && !isRouteRunning {
@@ -2420,6 +2439,85 @@ struct LocationSimulationView: View {
             if hasActiveSimulation {
                 activeFooter
             }
+        }
+    }
+
+    /// Faux voyage, « C'est chez moi » et retour discret, sous le bouton principal.
+    private var travelShortcuts: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                shortcutButton(account.can("fake_trip") ? "Faux voyage" : "Faux voyage 🔒", "airplane.departure", action: startFakeTrip)
+                if hasActiveSimulation {
+                    shortcutButton(account.can("discreet_return") ? "Rentrer discrètement" : "Rentrer discrètement 🔒", "car.fill", action: startDiscreetReturn)
+                }
+                shortcutButton(isHomeHere ? "Ma maison" : "C'est chez moi", isHomeHere ? "house.fill" : "house", action: setHomeHere)
+            }
+        }
+    }
+
+    private var isHomeHere: Bool {
+        guard let home = homeCoordinate, let coord = coordinate else { return false }
+        return abs(home.latitude - coord.latitude) < 0.00001 && abs(home.longitude - coord.longitude) < 0.00001
+    }
+
+    private func shortcutButton(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 34)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .foregroundStyle(.primary)
+        .disabled(isBusy || departureWaitTask != nil)
+    }
+
+    private func setHomeHere() {
+        guard let coord = coordinate else { return }
+        homeLatitude = coord.latitude
+        homeLongitude = coord.longitude
+        alertTitle = "C'est noté : ta maison"
+        alertMessage = "Elle sert de départ au faux voyage et d'arrivée au retour discret."
+        showAlert = true
+    }
+
+    /// Faux voyage : voiture jusqu'à l'aéroport, vol avec la vraie durée, puis voiture jusqu'au lieu choisi.
+    private func startFakeTrip() {
+        premium("Le faux voyage", "fake_trip") {
+            guard let destination = coordinate else { return }
+            guard let start = simulationSession.coordinate ?? homeCoordinate else {
+                alertTitle = "D'où tu pars ?"
+                alertMessage = "Choisis d'abord ta maison : touche ton adresse sur la carte, puis « C'est chez moi »."
+                showAlert = true
+                return
+            }
+            let title = placeTitle
+            stopJoystickLoop()
+            resetRouteSelection()
+            routeStartSelection = RouteSearchSelection(title: simulationSession.coordinate == nil ? "Ma maison" : "Ma position", coordinate: start)
+            routeEndSelection = RouteSearchSelection(title: title, coordinate: destination)
+            travelModeRaw = TravelMode.plane.rawValue
+            refreshRoute()
+        }
+    }
+
+    /// Retour discret : au lieu de revenir d'un coup, on rentre à la maison en voiture.
+    private func startDiscreetReturn() {
+        premium("Le retour discret", "discreet_return") {
+            guard let start = simulationSession.coordinate else { return }
+            guard let home = homeCoordinate else {
+                alertTitle = "Où est ta maison ?"
+                alertMessage = "Touche ton adresse sur la carte, puis « C'est chez moi ». Ensuite tu pourras rentrer discrètement."
+                showAlert = true
+                return
+            }
+            stopJoystickLoop()
+            resetRouteSelection()
+            routeStartSelection = RouteSearchSelection(title: "Ma position", coordinate: start)
+            routeEndSelection = RouteSearchSelection(title: "Ma maison", coordinate: home)
+            travelModeRaw = TravelMode.car.rawValue
+            refreshRoute()
         }
     }
 
