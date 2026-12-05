@@ -932,11 +932,12 @@ final class DuoStore: ObservableObject {
 
     func stop() {
         stopPolling()
-        let wasActive = role != nil
+        let previous = role
         role = nil
         code = nil
-        if wasActive {
-            Task { _ = try? await AccountStore.shared.duo(["action": "stop"]) }
+        if let previous {
+            let roleName = previous == .leader ? "leader" : "follower"
+            Task { _ = try? await AccountStore.shared.duo(["action": "stop", "role": roleName]) }
         }
     }
 
@@ -1016,7 +1017,7 @@ struct DuoSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        Text("Envoie ce code à ton pote. Il le tape dans son app ou son assistant ChangeTaLoc (Duo → Rejoindre). Partout où tu vas, il te suit en direct, à quelques mètres de toi. Le code marche 12 h.")
+                        Text("Envoie ce code à ton pote (il lui faut un abonnement ChangeTaLoc), ou tape-le sur ton 2e iPhone. Il le tape dans son app ou son assistant ChangeTaLoc (Duo → Rejoindre). Partout où tu vas, il te suit en direct, à quelques mètres de toi. Le code marche 12 h.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
