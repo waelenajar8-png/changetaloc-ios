@@ -20,6 +20,7 @@ final class AccountStore: ObservableObject {
         case paymentPending
         case subscriptionEnded
         case offline
+        case tooManyIphones
     }
 
     enum State: Equatable {
@@ -240,7 +241,7 @@ final class AccountStore: ObservableObject {
         guard let token = await validAccessToken() else { return }
         let sending = min(pendingSeconds, maxSecondsPerCall)
         do {
-            let json = try await post(path: "/api/app/access", body: ["seconds": sending], token: token)
+            let json = try await post(path: "/api/app/access", body: ["seconds": sending, "iphone": Self.iphoneID()], token: token)
             await MainActor.run {
                 self.pendingSeconds = max(self.pendingSeconds - sending, 0)
                 self.apply(json)
@@ -282,6 +283,7 @@ final class AccountStore: ObservableObject {
         case "essai_termine": block(.trialEnded)
         case "paiement_en_attente": block(.paymentPending)
         case "abonnement_termine": block(.subscriptionEnded)
+        case "iphones_max": block(.tooManyIphones)
         default: block(.noSubscription)
         }
     }
@@ -382,6 +384,30 @@ final class AccountStore: ObservableObject {
         case 401: throw RequestError.unauthorized
         default: throw RequestError.server(json["error"] as? String)
         }
+    }
+
+    /// Identifiant de cet iPhone pour ChangeTaLoc (aléatoire, gardé dans le trousseau : il survit au renouvellement de l'app).
+    /// Sert seulement à compter les iPhone d'un compte (Illimité : 2). Haché côté serveur.
+    static func iphoneID() -> String {
+        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: "com.changetaloc.iphone",
+                                    kSecAttrAccount as String: "id"]
+        var read = query
+        read[kSecReturnData as String] = true
+        read[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        if SecItemCopyMatching(read as CFDictionary, &item) == errSecSuccess, let data = item as? Data, let id = String(data: data, encoding: .utf8), !id.isEmpty {
+            return id
+        }
+        if let saved = UserDefaults.standard.string(forKey: "com.changetaloc.iphone"), !saved.isEmpty { return saved }
+        let id = UUID().uuidString
+        var add = query
+        add[kSecValueData as String] = Data(id.utf8)
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
+            UserDefaults.standard.set(id, forKey: "com.changetaloc.iphone")
+        }
+        return id
     }
 
     // MARK: - Stockage (trousseau de l'iPhone, avec repli sur les préférences)
