@@ -359,6 +359,28 @@ final class AccountStore: ObservableObject {
         return Session(accessToken: access, refreshToken: refresh, expiresAt: expires, email: json["email"] as? String)
     }
 
+    // MARK: - Mode duo
+
+    /// Appelle /api/app/duo avec le jeton du compte (créer, rejoindre, partager ou suivre une position).
+    func duo(_ body: [String: Any]) async throws -> [String: Any] {
+        guard let token = await validAccessToken() else { throw DuoError(message: "Connecte-toi d'abord à ton compte.", ended: false) }
+        do {
+            return try await post(path: "/api/app/duo", body: body, token: token)
+        } catch RequestError.server(let message) {
+            throw DuoError(message: message ?? "Réessaie dans un instant.", ended: true)
+        } catch RequestError.unauthorized {
+            throw DuoError(message: "Connexion expirée : reconnecte-toi.", ended: false)
+        } catch {
+            throw DuoError(message: "Pas de connexion internet.", ended: false)
+        }
+    }
+
+    struct DuoError: Error {
+        let message: String
+        /// Le serveur a répondu non (code expiré, duo arrêté…), ce n'est pas un simple souci de réseau.
+        let ended: Bool
+    }
+
     // MARK: - Réseau
 
     private func post(path: String, body: [String: Any], token: String?) async throws -> [String: Any] {

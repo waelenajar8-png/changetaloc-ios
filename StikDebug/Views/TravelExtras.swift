@@ -666,6 +666,8 @@ struct LiveEvent: Decodable, Identifiable {
 
 struct EventsSheet: View {
     let onSelect: (String, CLLocationCoordinate2D) -> Void
+    /// Aller-retour : trajet jusqu'à l'événement, on reste pendant l'événement, puis retour à la maison.
+    var onTrip: ((LiveEvent) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var events: [LiveEvent]?
     @State private var failed = false
@@ -674,7 +676,7 @@ struct EventsSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Les concerts et matchs dont tout le monde parle cette semaine. Choisis-en un et fais comme si tu y étais, pile pendant l'événement.")
+                    Text("Les concerts et matchs dont tout le monde parle cette semaine. Touche un événement pour t'y téléporter, ou « Y aller » : trajet depuis chez toi (en avion si c'est loin), tu restes pendant l'événement, puis tu rentres tout seul.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -684,23 +686,43 @@ struct EventsSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     ForEach(events) { event in
-                        Button {
-                            onSelect("\(event.title) — \(event.venue)", CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon))
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: event.systemImage)
-                                    .font(.title3)
-                                    .frame(width: 32)
-                                    .foregroundStyle(Color.accentColor)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(event.title).font(.headline)
-                                    Text("\(event.live == true ? "🔴 " : "")\(event.venue), \(event.city) · \(event.whenText)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Button {
+                                onSelect("\(event.title) — \(event.venue)", CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon))
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: event.systemImage)
+                                        .font(.title3)
+                                        .frame(width: 32)
+                                        .foregroundStyle(Color.accentColor)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(event.title).font(.headline)
+                                        Text("\(event.live == true ? "🔴 " : "")\(event.venue), \(event.city) · \(event.whenText)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.primary)
+                            if let onTrip {
+                                Button {
+                                    onTrip(event)
+                                } label: {
+                                    VStack(spacing: 1) {
+                                        Image(systemName: "car.fill")
+                                        Text("Y aller").font(.caption2.weight(.bold))
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Y aller en aller-retour")
                             }
                         }
-                        .foregroundStyle(.primary)
                     }
                 } else if failed {
                     Text("Impossible de charger les événements. Vérifie ta connexion et réessaie.")
@@ -729,6 +751,332 @@ struct EventsSheet: View {
             events = try JSONDecoder().decode(Payload.self, from: data).events
         } catch {
             failed = true
+        }
+    }
+}
+
+
+// MARK: - Planning de la journée (Illimité).
+
+/// Une étape du planning : à cette heure-là, la position part vers ce lieu.
+struct PlanStep: Codable, Identifiable, Equatable {
+    var id: String { time }
+    let time: String  // « HH:mm »
+    let title: String
+    let lat: Double
+    let lon: Double
+
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+
+    static func load(_ raw: String) -> [PlanStep] {
+        (try? JSONDecoder().decode([PlanStep].self, from: Data(raw.utf8))) ?? []
+    }
+
+    static func save(_ steps: [PlanStep]) -> String {
+        (try? String(data: JSONEncoder().encode(steps), encoding: .utf8) ?? "[]") ?? "[]"
+    }
+
+    /// Prochaine date (aujourd'hui) de cette étape, ou nil si l'heure est déjà passée.
+    var nextDate: Date? {
+        let parts = time.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2,
+              let date = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date()),
+              date.timeIntervalSinceNow > -60 else { return nil }
+        return date
+    }
+}
+
+struct PlanningSheet: View {
+    @Binding var steps: [PlanStep]
+    /// Le lieu choisi sur la carte, à ajouter au planning.
+    let placeTitle: String?
+    let placeCoordinate: CLLocationCoordinate2D?
+    let isRunning: Bool
+    let onStart: () -> Void
+    let onStop: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var time = Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date()) ?? Date()
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("Prépare ta journée : à chaque heure, ta position change toute seule pour le lieu prévu. Laisse l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Étapes") {
+                    if steps.isEmpty {
+                        Text("Aucune étape pour l'instant.").foregroundStyle(.secondary)
+                    }
+                    ForEach(steps) { step in
+                        HStack {
+                            Text(step.time).font(.headline.monospacedDigit()).foregroundStyle(Color.accentColor)
+                            Text(step.title).lineLimit(1)
+                        }
+                    }
+                    .onDelete { offsets in
+                        guard !isRunning else { return }
+                        steps.remove(atOffsets: offsets)
+                    }
+                }
+                if !isRunning {
+                    Section("Ajouter le lieu choisi") {
+                        if let placeTitle, let placeCoordinate {
+                            DatePicker("Heure", selection: $time, displayedComponents: .hourAndMinute)
+                            Button {
+                                let key = Self.formatter.string(from: time)
+                                var next = steps.filter { $0.time != key }
+                                next.append(PlanStep(time: key, title: placeTitle, lat: placeCoordinate.latitude, lon: placeCoordinate.longitude))
+                                steps = Array(next.sorted { $0.time < $1.time }.prefix(12))
+                                time = time.addingTimeInterval(2 * 3600)
+                            } label: {
+                                Label("Ajouter « \(placeTitle) »", systemImage: "plus.circle.fill")
+                            }
+                        } else {
+                            Text("Ferme cette fenêtre, choisis un lieu sur la carte, puis reviens ici pour l'ajouter.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    if isRunning {
+                        Button(role: .destructive) { onStop() } label: { Label("Arrêter le planning", systemImage: "stop.fill") }
+                    } else {
+                        Button { onStart() } label: { Label("Lancer le planning", systemImage: "play.fill") }
+                            .disabled(steps.isEmpty)
+                    }
+                }
+            }
+            .navigationTitle("Planning de la journée")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Mode duo : un pote suit ta position en direct.
+
+@MainActor
+final class DuoStore: ObservableObject {
+    static let shared = DuoStore()
+
+    enum Role { case leader, follower }
+
+    @Published private(set) var role: Role?
+    @Published private(set) var code: String?
+    @Published var errorText: String?
+    @Published private(set) var busy = false
+
+    /// Côté suiveur : appelé quand la position du meneur change (déjà décalée de quelques mètres).
+    var onFollow: ((CLLocationCoordinate2D) -> Void)?
+    /// Côté suiveur : appelé quand le meneur a arrêté le duo.
+    var onEnded: (() -> Void)?
+
+    private var lastPush = Date.distantPast
+    private var lastFollowed: CLLocationCoordinate2D?
+    private var pollTask: Task<Void, Never>?
+
+    func create() async {
+        busy = true
+        errorText = nil
+        defer { busy = false }
+        do {
+            let json = try await AccountStore.shared.duo(["action": "create"])
+            guard let newCode = json["code"] as? String else { throw AccountStore.DuoError(message: "Réessaie dans un instant.", ended: false) }
+            stopPolling()
+            role = .leader
+            code = newCode
+            lastPush = .distantPast
+        } catch let error as AccountStore.DuoError {
+            errorText = error.message
+        } catch {
+            errorText = "Réessaie dans un instant."
+        }
+    }
+
+    func join(_ raw: String) async -> Bool {
+        let cleaned = raw.uppercased().filter { $0.isLetter || $0.isNumber }
+        guard cleaned.count == 6 else {
+            errorText = "Le code fait 6 caractères."
+            return false
+        }
+        busy = true
+        errorText = nil
+        defer { busy = false }
+        do {
+            let json = try await AccountStore.shared.duo(["action": "join", "code": cleaned])
+            role = .follower
+            code = cleaned
+            lastFollowed = nil
+            follow(json)
+            startPolling(cleaned)
+            return true
+        } catch let error as AccountStore.DuoError {
+            errorText = error.message
+        } catch {
+            errorText = "Réessaie dans un instant."
+        }
+        return false
+    }
+
+    func stop() {
+        stopPolling()
+        let wasActive = role != nil
+        role = nil
+        code = nil
+        if wasActive {
+            Task { _ = try? await AccountStore.shared.duo(["action": "stop"]) }
+        }
+    }
+
+    /// Côté meneur : partage la nouvelle position (au plus toutes les 3 secondes).
+    nonisolated func leaderMoved(_ coordinate: CLLocationCoordinate2D) {
+        Task { @MainActor in
+            guard self.role == .leader, Date().timeIntervalSince(self.lastPush) > 3 else { return }
+            self.lastPush = Date()
+            _ = try? await AccountStore.shared.duo(["action": "push", "lat": coordinate.latitude, "lon": coordinate.longitude])
+        }
+    }
+
+    private func follow(_ json: [String: Any]) {
+        guard let lat = json["lat"] as? Double, let lon = json["lon"] as? Double else { return }
+        // Quelques mètres d'écart : vous êtes ensemble, pas l'un sur l'autre.
+        let target = CLLocationCoordinate2D(latitude: lat + 0.00004, longitude: lon + 0.00006)
+        if let last = lastFollowed, abs(last.latitude - target.latitude) < 1e-7, abs(last.longitude - target.longitude) < 1e-7 { return }
+        lastFollowed = target
+        onFollow?(target)
+    }
+
+    private func startPolling(_ code: String) {
+        stopPolling()
+        pollTask = Task { @MainActor in
+            while !Task.isCancelled, self.role == .follower {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled, self.role == .follower else { return }
+                do {
+                    let json = try await AccountStore.shared.duo(["action": "pull", "code": code])
+                    self.follow(json)
+                } catch let error as AccountStore.DuoError where error.ended {
+                    self.role = nil
+                    self.code = nil
+                    self.onEnded?()
+                    return
+                } catch {
+                    // Réseau : on réessaie au prochain tour.
+                }
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+}
+
+struct DuoSheet: View {
+    @ObservedObject var duo = DuoStore.shared
+    let canCreate: Bool
+    let canJoin: Bool
+    let onLocked: () -> Void
+    let onJoinLocked: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                switch duo.role {
+                case .some(.leader):
+                    Section {
+                        VStack(spacing: 12) {
+                            Text("Ton code duo").font(.subheadline).foregroundStyle(.secondary)
+                            Text(duo.code ?? "")
+                                .font(.system(size: 40, weight: .heavy, design: .rounded).monospacedDigit())
+                                .tracking(6)
+                                .foregroundStyle(Color.accentColor)
+                                .textSelection(.enabled)
+                            Button {
+                                UIPasteboard.general.string = duo.code
+                            } label: {
+                                Label("Copier le code", systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        Text("Envoie ce code à ton pote. Il le tape dans son app ou son assistant ChangeTaLoc (Duo → Rejoindre). Partout où tu vas, il te suit en direct, à quelques mètres de toi. Le code marche 12 h.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Button("Arrêter le duo", role: .destructive) { duo.stop() }
+                    }
+                case .some(.follower):
+                    Section {
+                        Label("Tu suis ton pote (code \(duo.code ?? ""))", systemImage: "person.2.fill")
+                        Text("Ta position suit la sienne toutes les 4 secondes. Garde l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Button("Quitter le duo", role: .destructive) { duo.stop() }
+                    }
+                case .none:
+                    Section {
+                        Text("Toi et ton pote apparaissez au même endroit sur Snap, et vous bougez ensemble : quand tu changes de position, la sienne suit.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section {
+                        Button {
+                            guard canCreate else { return onLocked() }
+                            Task { await duo.create() }
+                        } label: {
+                            Label(canCreate ? "Créer un duo" : "Créer un duo 🔒", systemImage: "person.2.badge.plus")
+                        }
+                        .disabled(duo.busy)
+                    } footer: {
+                        Text("Créer un duo : inclus dans l'Illimité. Rejoindre : tout abonnement suffit.")
+                    }
+                    Section("Rejoindre un duo") {
+                        TextField("Code de ton pote", text: $input)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .font(.body.monospaced())
+                        Button("Rejoindre") {
+                            guard canJoin else { return onJoinLocked() }
+                            Task {
+                                if await duo.join(input) { dismiss() }
+                            }
+                        }
+                        .disabled(duo.busy || input.count < 6)
+                    }
+                }
+                if let error = duo.errorText {
+                    Section {
+                        Text(error).foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("Mode duo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer") { dismiss() }
+                }
+            }
         }
     }
 }

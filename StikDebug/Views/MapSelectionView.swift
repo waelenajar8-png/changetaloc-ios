@@ -1405,6 +1405,14 @@ struct LocationSimulationView: View {
     @State private var showStopSearch = false
     @State private var showCircuits = false
     @State private var showEvents = false
+    @State private var showPlanning = false
+    @State private var showDuo = false
+    @AppStorage("planningSteps") private var planningRaw = "[]"
+    @State private var planningTask: Task<Void, Never>?
+    @ObservedObject private var duo = DuoStore.shared
+    private var planningSteps: Binding<[PlanStep]> {
+        Binding(get: { PlanStep.load(planningRaw) }, set: { planningRaw = PlanStep.save($0) })
+    }
     /// « Ma maison » : point de départ du faux voyage et d'arrivée du retour discret.
     @AppStorage("homeLatitude") private var homeLatitude: Double = 0
     @AppStorage("homeLongitude") private var homeLongitude: Double = 0
@@ -1868,12 +1876,58 @@ struct LocationSimulationView: View {
             }
         }
         .sheet(isPresented: $showEvents) {
-            EventsSheet { title, eventCoordinate in
-                showEvents = false
-                applySelection(eventCoordinate)
-                selectedPlaceName = title
-            }
+            EventsSheet(
+                onSelect: { title, eventCoordinate in
+                    showEvents = false
+                    applySelection(eventCoordinate)
+                    selectedPlaceName = title
+                },
+                onTrip: { event in
+                    showEvents = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { startEventTrip(event) }
+                }
+            )
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showPlanning) {
+            PlanningSheet(
+                steps: planningSteps,
+                placeTitle: coordinate == nil ? nil : placeTitle,
+                placeCoordinate: coordinate,
+                isRunning: planningTask != nil,
+                onStart: {
+                    showPlanning = false
+                    startPlanning()
+                },
+                onStop: stopPlanning
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showDuo) {
+            DuoSheet(
+                canCreate: account.can("duo"),
+                canJoin: account.status == "active",
+                onLocked: {
+                    showDuo = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { premium("Le mode duo", "duo") {} }
+                },
+                onJoinLocked: {
+                    showDuo = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        lockedKey = "trips_basic"
+                        lockedFeature = "Rejoindre un duo"
+                    }
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .onAppear {
+            DuoStore.shared.onFollow = { target in followDuo(target) }
+            DuoStore.shared.onEnded = {
+                alertTitle = "Le duo est terminé"
+                alertMessage = "Ton pote a arrêté le duo. Ta position reste là où vous étiez."
+                showAlert = true
+            }
         }
         .sheet(isPresented: $showCircuits) {
             CircuitsSheet { circuit in
@@ -2451,6 +2505,12 @@ struct LocationSimulationView: View {
                     shortcutButton(account.can("discreet_return") ? "Rentrer discrètement" : "Rentrer discrètement 🔒", "car.fill", action: startDiscreetReturn)
                 }
                 shortcutButton(isHomeHere ? "Ma maison" : "C'est chez moi", isHomeHere ? "house.fill" : "house", action: setHomeHere)
+                shortcutButton(planningTask != nil ? "Planning en cours" : (account.can("planning") ? "Planning" : "Planning 🔒"), "calendar.badge.clock") {
+                    premium("Le planning de la journée", "planning") { showPlanning = true }
+                }
+                shortcutButton(duo.role == nil ? "Duo" : (duo.role == .leader ? "Duo \(duo.code ?? "")" : "Duo : tu suis"), duo.role == nil ? "person.2" : "person.2.fill") {
+                    showDuo = true
+                }
             }
         }
     }
@@ -2518,6 +2578,100 @@ struct LocationSimulationView: View {
             routeEndSelection = RouteSearchSelection(title: "Ma maison", coordinate: home)
             travelModeRaw = TravelMode.car.rawValue
             refreshRoute()
+        }
+    }
+
+    /// Aller-retour à un événement : départ de ta position (ou de ta maison), voiture ou avion au-delà de 300 km,
+    /// tu restes sur place pendant l'événement, puis retour à la maison.
+    private func startEventTrip(_ event: LiveEvent) {
+        premium("Les événements en direct", "events") {
+            guard let start = simulationSession.coordinate ?? homeCoordinate else {
+                alertTitle = "D'où tu pars ?"
+                alertMessage = "Choisis d'abord ta maison : touche ton adresse sur la carte, puis « C'est chez moi »."
+                showAlert = true
+                return
+            }
+            let venue = CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon)
+            let back = homeCoordinate ?? start
+            let far = CLLocation(latitude: start.latitude, longitude: start.longitude)
+                .distance(from: CLLocation(latitude: venue.latitude, longitude: venue.longitude)) > 300_000
+            let iso = ISO8601DateFormatter()
+            var minutes = 150.0
+            if let end = iso.date(from: event.end) {
+                if event.live == true {
+                    minutes = end.timeIntervalSinceNow / 60
+                } else if let begin = iso.date(from: event.start) {
+                    minutes = end.timeIntervalSince(begin) / 60
+                }
+            }
+            let stay = [60, 120, 180, 240].min { abs(Double($0) - minutes) < abs(Double($1) - minutes) } ?? 120
+            stopJoystickLoop()
+            resetRouteSelection()
+            routeStartSelection = RouteSearchSelection(title: simulationSession.coordinate == nil ? "Ma maison" : "Ma position", coordinate: start)
+            routeStops = [RouteSearchSelection(title: "\(event.title) — \(event.venue)", coordinate: venue)]
+            routeEndSelection = RouteSearchSelection(title: homeCoordinate == nil ? "Retour au départ" : "Retour à la maison", coordinate: back)
+            travelModeRaw = (far ? TravelMode.plane : TravelMode.car).rawValue
+            stopPauseMinutes = stay
+            refreshRoute()
+        }
+    }
+
+    /// Planning : à chaque heure prévue, la position part toute seule pour le lieu de l'étape.
+    private func startPlanning() {
+        premium("Le planning de la journée", "planning") {
+            let steps = PlanStep.load(planningRaw).compactMap { step in step.nextDate.map { (step, $0) } }
+            guard !steps.isEmpty else {
+                alertTitle = "Planning vide pour aujourd'hui"
+                alertMessage = "Toutes les heures de ton planning sont déjà passées : ajoute des étapes plus tard dans la journée."
+                showAlert = true
+                return
+            }
+            planningTask?.cancel()
+            beginBackgroundTask()
+            planningTask = Task { @MainActor in
+                for (step, date) in steps {
+                    let wait = date.timeIntervalSinceNow
+                    if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                    guard !Task.isCancelled else { return }
+                    if isRouteRunning { cancelRoutePlayback(resetMarker: true) }
+                    applySelection(step.coordinate)
+                    selectedPlaceName = step.title
+                    moveSilently(to: step.coordinate)
+                }
+                planningTask = nil
+            }
+            alertTitle = "Planning lancé"
+            alertMessage = "\(steps.count) étape\(steps.count > 1 ? "s" : "") aujourd'hui. Garde l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé."
+            showAlert = true
+        }
+    }
+
+    private func stopPlanning() {
+        planningTask?.cancel()
+        planningTask = nil
+    }
+
+    /// Mode duo (suiveur) : on se place à côté du pote.
+    private func followDuo(_ target: CLLocationCoordinate2D) {
+        guard !isRouteRunning, departureWaitTask == nil else { return }
+        moveSilently(to: target)
+    }
+
+    /// Change la position sans animation ni message (planning, duo).
+    private func moveSilently(to coord: CLLocationCoordinate2D) {
+        guard pairingExists, !isBusy else { return }
+        stopJoystickLoop()
+        runLocationCommand(
+            errorTitle: "Changement impossible",
+            errorMessage: { code in
+                "Impossible de changer la position (erreur \(code)). Vérifie que LocalDevVPN est activé."
+            },
+            operation: { locationUpdateCode(for: coord) }
+        ) {
+            routePlaybackCoordinate = nil
+            beginBackgroundTask()
+            LocationSimulationSession.shared.clearRoute()
+            startResendLoop(with: coord)
         }
     }
 
@@ -2769,6 +2923,9 @@ struct LocationSimulationView: View {
                             Text("15 min").tag(15)
                             Text("30 min").tag(30)
                             Text("1 h").tag(60)
+                            Text("2 h").tag(120)
+                            Text("3 h").tag(180)
+                            Text("4 h").tag(240)
                         }
                         .pickerStyle(.menu)
                         .onChange(of: stopPauseMinutes) { _, _ in
@@ -3165,6 +3322,8 @@ struct LocationSimulationView: View {
     private func clear() {
         dismissKeyboard()
         guard pairingExists, !isBusy else { return }
+        stopPlanning()
+        if duo.role == .follower { duo.stop() }
         cancelScheduledDeparture()
         stopJoystickLoop()
         autoReturnTask?.cancel()
@@ -3575,7 +3734,9 @@ struct LocationSimulationView: View {
     }
 
     private func locationUpdateCode(for coordinate: CLLocationCoordinate2D) -> Int32 {
-        simulate_location(deviceIP, coordinate.latitude, coordinate.longitude, pairingFilePath)
+        let code = simulate_location(deviceIP, coordinate.latitude, coordinate.longitude, pairingFilePath)
+        if code == 0 { DuoStore.shared.leaderMoved(coordinate) }
+        return code
     }
 }
 
