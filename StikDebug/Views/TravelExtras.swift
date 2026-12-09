@@ -630,7 +630,7 @@ func departureCountdownText(until date: Date, now: Date) -> String {
 
 // MARK: - Événements en direct (Trimestriel et plus)
 
-/// Concerts et matchs à buzz de la semaine, lus sur changetaloc.com/api/events.
+/// Événements à buzz des 7 prochains jours, lus sur changetaloc.com/api/events.
 struct LiveEvent: Decodable, Identifiable {
     let id: String
     let title: String
@@ -656,12 +656,39 @@ struct LiveEvent: Decodable, Identifiable {
 
     var systemImage: String {
         switch kind {
-        case "match": return "sportscourt.fill"
+        case "match": return "soccerball"
+        case "sport": return "figure.run"
         case "festival": return "party.popper.fill"
         case "show": return "sparkles"
+        case "esport": return "gamecontroller.fill"
+        case "salon": return "building.2.fill"
+        case "cinema": return "film.fill"
+        case "fete": return "fireworks"
+        case "influence": return "video.fill"
         default: return "music.mic"
         }
     }
+
+    var startDate: Date? { ISO8601DateFormatter().date(from: start) }
+
+    /// Filtre de la liste.
+    var group: EventGroup {
+        switch kind {
+        case "match", "sport": return .sport
+        case "concert", "festival": return .music
+        case "esport", "influence": return .gaming
+        default: return .outings
+        }
+    }
+}
+
+enum EventGroup: String, CaseIterable, Identifiable {
+    case all = "Tout"
+    case sport = "Sport"
+    case music = "Musique"
+    case outings = "Sorties"
+    case gaming = "Gaming & web"
+    var id: String { rawValue }
 }
 
 struct EventsSheet: View {
@@ -671,56 +698,74 @@ struct EventsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var events: [LiveEvent]?
     @State private var failed = false
+    @State private var group = EventGroup.all
+
+    private var filtered: [LiveEvent] {
+        (events ?? []).filter { group == .all || $0.group == group }
+    }
+
+    /// Regroupe par jour : En ce moment, Aujourd'hui, Demain, puis « samedi 12 déc. ».
+    private struct EventDay: Identifiable { let title: String; let events: [LiveEvent]; var id: String { title } }
+
+    private var days: [EventDay] {
+        let calendar = Calendar.current
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "fr_FR")
+        formatter.dateFormat = "EEEE d MMM"
+        var order: [String] = []
+        var buckets: [String: [LiveEvent]] = [:]
+        for event in filtered {
+            let title: String
+            if event.live == true {
+                title = "🔴 En ce moment"
+            } else if let date = event.startDate {
+                if calendar.isDateInToday(date) { title = "Aujourd'hui" }
+                else if calendar.isDateInTomorrow(date) { title = "Demain" }
+                else { title = formatter.string(from: date).capitalized }
+            } else {
+                title = "Bientôt"
+            }
+            if buckets[title] == nil { order.append(title) }
+            buckets[title, default: []].append(event)
+        }
+        return order.map { EventDay(title: $0, events: buckets[$0] ?? []) }
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Text("Les concerts et matchs dont tout le monde parle cette semaine. Touche un événement pour t'y téléporter, ou « Y aller » : trajet depuis chez toi (en avion si c'est loin), tu restes pendant l'événement, puis tu rentres tout seul.")
+                    Text("Ce qui fait parler sur les 7 prochains jours : matchs, concerts, sorties, gaming. Touche un événement pour t'y téléporter, ou « Y aller » : trajet depuis chez toi, tu restes pendant l'événement, puis tu rentres tout seul.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(EventGroup.allCases) { item in
+                                Button {
+                                    group = item
+                                } label: {
+                                    Text(item.rawValue)
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 7)
+                                        .foregroundStyle(group == item ? Color.black : Color.primary)
+                                        .background(group == item ? Color.accentColor : Color.secondary.opacity(0.18), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
                 }
-                if let events {
-                    if events.isEmpty {
-                        Text("Pas d'événement pour l'instant : la liste est mise à jour chaque semaine.")
+                if events != nil {
+                    if filtered.isEmpty {
+                        Text(group == .all ? "Pas d'événement pour l'instant : la liste est mise à jour tous les jours." : "Rien dans cette catégorie pour les 7 prochains jours.")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(events) { event in
-                        HStack(spacing: 8) {
-                            Button {
-                                onSelect("\(event.title) — \(event.venue)", CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon))
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: event.systemImage)
-                                        .font(.title3)
-                                        .frame(width: 32)
-                                        .foregroundStyle(Color.accentColor)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(event.title).font(.headline)
-                                        Text("\(event.live == true ? "🔴 " : "")\(event.venue), \(event.city) · \(event.whenText)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.primary)
-                            if let onTrip {
-                                Button {
-                                    onTrip(event)
-                                } label: {
-                                    VStack(spacing: 1) {
-                                        Image(systemName: "car.fill")
-                                        Text("Y aller").font(.caption2.weight(.bold))
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Y aller en aller-retour")
+                    ForEach(days) { day in
+                        Section(day.title) {
+                            ForEach(day.events) { event in
+                                row(event)
                             }
                         }
                     }
@@ -739,6 +784,47 @@ struct EventsSheet: View {
                 }
             }
             .task { await load() }
+            .refreshable { await load() }
+        }
+    }
+
+    private func row(_ event: LiveEvent) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                onSelect("\(event.title) — \(event.venue)", CLLocationCoordinate2D(latitude: event.lat, longitude: event.lon))
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: event.systemImage)
+                        .font(.title3)
+                        .frame(width: 32)
+                        .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(event.title).font(.headline)
+                        Text("\(event.venue), \(event.city) · \(event.whenText)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.primary)
+            if let onTrip {
+                Button {
+                    onTrip(event)
+                } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: "car.fill")
+                        Text("Y aller").font(.caption2.weight(.bold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Y aller en aller-retour")
+            }
         }
     }
 
@@ -749,8 +835,9 @@ struct EventsSheet: View {
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
             events = try JSONDecoder().decode(Payload.self, from: data).events
+            failed = false
         } catch {
-            failed = true
+            if events == nil { failed = true }
         }
     }
 }
@@ -1077,6 +1164,210 @@ struct DuoSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Fermer") { dismiss() }
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Mes adresses (comme sur Waze) : maison + adresses nommées (chez un pote, le lycée, un resto…).
+
+enum PlaceIcon: String, CaseIterable, Identifiable {
+    case friend = "person.2.fill"
+    case school = "graduationcap.fill"
+    case food = "fork.knife"
+    case work = "briefcase.fill"
+    case sport = "dumbbell.fill"
+    case shop = "bag.fill"
+    case love = "heart.fill"
+    case other = "star.fill"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .friend: return "Pote"
+        case .school: return "Lycée"
+        case .food: return "Resto"
+        case .work: return "Travail"
+        case .sport: return "Sport"
+        case .shop: return "Shopping"
+        case .love: return "Cœur"
+        case .other: return "Autre"
+        }
+    }
+}
+
+/// Adresses enregistrées, lues par la recherche de trajet (raccourcis Départ / Arrivée).
+struct SavedPlace: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    let coordinate: CLLocationCoordinate2D
+
+    static func load() -> [SavedPlace] {
+        var places: [SavedPlace] = []
+        let defaults = UserDefaults.standard
+        let lat = defaults.double(forKey: "homeLatitude")
+        let lon = defaults.double(forKey: "homeLongitude")
+        if lat != 0 || lon != 0 {
+            places.append(SavedPlace(id: "home", name: "Maison", icon: "house.fill", coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon)))
+        }
+        if let data = defaults.data(forKey: "locationBookmarks"),
+           let bookmarks = try? JSONDecoder().decode([LocationBookmark].self, from: data) {
+            for bookmark in bookmarks {
+                places.append(SavedPlace(id: bookmark.id.uuidString, name: bookmark.name, icon: bookmark.icon ?? "star.fill", coordinate: bookmark.coordinate))
+            }
+        }
+        return places
+    }
+}
+
+/// Ajouter ou modifier une adresse : on la cherche comme dans un GPS, on lui donne un nom et une icône.
+struct AddPlaceSheet: View {
+    let title: String
+    let askName: Bool
+    let onSave: (_ name: String, _ icon: String, _ address: String, _ coordinate: CLLocationCoordinate2D) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var completer = LocationSearchCompleter()
+    @State private var name: String
+    @State private var icon: String
+    @State private var query = ""
+    @State private var pickedAddress: String?
+    @State private var pickedCoordinate: CLLocationCoordinate2D?
+    @State private var isResolving = false
+    @State private var errorMessage: String?
+    @FocusState private var addressFocused: Bool
+
+    init(title: String = "Nouvelle adresse", askName: Bool = true, initialName: String = "", initialIcon: String = PlaceIcon.friend.rawValue,
+         onSave: @escaping (_ name: String, _ icon: String, _ address: String, _ coordinate: CLLocationCoordinate2D) -> Void) {
+        self.title = title
+        self.askName = askName
+        self.onSave = onSave
+        _name = State(initialValue: initialName)
+        _icon = State(initialValue: initialIcon)
+    }
+
+    private var canSave: Bool {
+        pickedCoordinate != nil && (!askName || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if askName {
+                    Section {
+                        TextField("Ex. Chez Yanis, Mon lycée, Le kebab", text: $name)
+                            .textInputAutocapitalization(.sentences)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(PlaceIcon.allCases) { item in
+                                    Button {
+                                        icon = item.rawValue
+                                    } label: {
+                                        VStack(spacing: 4) {
+                                            Image(systemName: item.rawValue)
+                                                .font(.headline)
+                                                .frame(width: 44, height: 44)
+                                                .foregroundStyle(icon == item.rawValue ? Color.black : Color.primary)
+                                                .background(icon == item.rawValue ? Color.accentColor : Color.secondary.opacity(0.18), in: Circle())
+                                            Text(item.label).font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    } header: {
+                        Text("Nom")
+                    }
+                }
+
+                Section {
+                    if let pickedAddress {
+                        HStack(spacing: 10) {
+                            Image(systemName: "mappin.circle.fill").font(.title2).foregroundStyle(Color.accentColor)
+                            Text(pickedAddress).font(.subheadline)
+                            Spacer(minLength: 0)
+                            Button("Changer") {
+                                self.pickedAddress = nil
+                                pickedCoordinate = nil
+                                addressFocused = true
+                            }
+                            .font(.subheadline.weight(.semibold))
+                        }
+                    } else {
+                        TextField("Adresse, ville, lieu…", text: $query)
+                            .autocorrectionDisabled()
+                            .focused($addressFocused)
+                            .submitLabel(.search)
+                            .onChange(of: query) { _, newValue in completer.update(query: newValue) }
+                            .onSubmit { if let first = completer.results.first { resolve(first) } }
+                        if isResolving {
+                            HStack { ProgressView(); Text("Recherche…").foregroundStyle(.secondary) }
+                        }
+                        ForEach(completer.results.prefix(8), id: \.self) { result in
+                            Button {
+                                resolve(result)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(result.title).foregroundStyle(.primary)
+                                    if !result.subtitle.isEmpty {
+                                        Text(result.subtitle).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isResolving)
+                        }
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).font(.footnote).foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("Adresse")
+                } footer: {
+                    Text("Elle reste sur ton iPhone. Tu la retrouves dans Favoris et dans les trajets.")
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Annuler") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Enregistrer") {
+                        guard let coordinate = pickedCoordinate else { return }
+                        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        onSave(cleanName, icon, pickedAddress ?? "", coordinate)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(!canSave)
+                }
+            }
+            .onAppear { if !askName { addressFocused = true } }
+        }
+    }
+
+    private func resolve(_ completion: MKLocalSearchCompletion) {
+        addressFocused = false
+        isResolving = true
+        errorMessage = nil
+        MKLocalSearch(request: MKLocalSearch.Request(completion: completion)).start { response, _ in
+            DispatchQueue.main.async {
+                isResolving = false
+                guard let item = response?.mapItems.first else {
+                    errorMessage = "Adresse introuvable. Essaie une autre recherche."
+                    return
+                }
+                let parts = [completion.title, completion.subtitle].filter { !$0.isEmpty }
+                pickedAddress = parts.joined(separator: ", ")
+                pickedCoordinate = item.placemark.coordinate
             }
         }
     }

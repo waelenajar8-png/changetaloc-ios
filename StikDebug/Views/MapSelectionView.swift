@@ -1273,6 +1273,9 @@ struct LocationBookmark: Identifiable, Codable {
     var name: String
     var latitude: Double
     var longitude: Double
+    /// Icône (SF Symbol) et adresse lisible, ajoutées le 9 déc. 2026 ; absentes des anciens favoris.
+    var icon: String? = nil
+    var address: String? = nil
 
     var coordinate: CLLocationCoordinate2D {
         CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
@@ -1856,6 +1859,8 @@ struct LocationSimulationView: View {
             } onDelete: { offsets in
                 bookmarks.remove(atOffsets: offsets)
                 saveBookmarks()
+            } onSave: {
+                saveBookmarks()
             }
         }
         .sheet(isPresented: $showRouteSearch) {
@@ -1868,6 +1873,14 @@ struct LocationSimulationView: View {
                 },
                 onImportFile: {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showCoordinateImporter = true }
+                },
+                onOpenPlanning: {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        premium("Le planning de la journée", "planning") { showPlanning = true }
+                    }
+                },
+                onOpenDuo: {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showDuo = true }
                 }
             ) { startSelection, endSelection in
                 routeStartSelection = startSelection
@@ -2010,7 +2023,9 @@ struct LocationSimulationView: View {
         let bookmark = LocationBookmark(
             name: name.isEmpty ? String(format: "%.4f, %.4f", coord.latitude, coord.longitude) : name,
             latitude: coord.latitude,
-            longitude: coord.longitude
+            longitude: coord.longitude,
+            icon: PlaceIcon.other.rawValue,
+            address: selectedPlaceName
         )
         bookmarks.append(bookmark)
         saveBookmarks()
@@ -2505,11 +2520,12 @@ struct LocationSimulationView: View {
                     shortcutButton(account.can("discreet_return") ? "Rentrer discrètement" : "Rentrer discrètement 🔒", "car.fill", action: startDiscreetReturn)
                 }
                 shortcutButton(isHomeHere ? "Ma maison" : "C'est chez moi", isHomeHere ? "house.fill" : "house", action: setHomeHere)
-                shortcutButton(planningTask != nil ? "Planning en cours" : (account.can("planning") ? "Planning" : "Planning 🔒"), "calendar.badge.clock") {
-                    premium("Le planning de la journée", "planning") { showPlanning = true }
+                // Planning et Duo se lancent depuis Trajets ; ici seulement quand ils tournent, pour les retrouver ou les arrêter.
+                if planningTask != nil {
+                    shortcutButton("Planning en cours", "calendar.badge.clock") { showPlanning = true }
                 }
-                shortcutButton(duo.role == nil ? "Duo" : (duo.role == .leader ? "Duo \(duo.code ?? "")" : "Duo : tu suis"), duo.role == nil ? "person.2" : "person.2.fill") {
-                    showDuo = true
+                if duo.role != nil {
+                    shortcutButton(duo.role == .leader ? "Duo \(duo.code ?? "")" : "Duo : tu suis", "person.2.fill") { showDuo = true }
                 }
             }
         }
@@ -2537,6 +2553,7 @@ struct LocationSimulationView: View {
         guard let coord = coordinate else { return }
         homeLatitude = coord.latitude
         homeLongitude = coord.longitude
+        UserDefaults.standard.set(selectedPlaceName ?? "", forKey: "homeAddress")
         alertTitle = "C'est noté : ta maison"
         alertMessage = "Elle sert de départ au faux voyage et d'arrivée au retour discret."
         showAlert = true
@@ -3748,6 +3765,10 @@ private struct RouteSearchSheet: View {
     let onApply: (RouteSearchSelection, RouteSearchSelection) -> Void
     var onOpenCircuits: (() -> Void)? = nil
     var onImportFile: (() -> Void)? = nil
+    var onOpenPlanning: (() -> Void)? = nil
+    var onOpenDuo: (() -> Void)? = nil
+    /// Maison et adresses enregistrées : raccourcis pour remplir Départ / Arrivée en un geste.
+    @State private var savedPlaces: [SavedPlace] = []
 
     @StateObject private var startCompleter = LocationSearchCompleter()
     @StateObject private var endCompleter = LocationSearchCompleter()
@@ -3766,12 +3787,16 @@ private struct RouteSearchSheet: View {
         initialEnd: RouteSearchSelection?,
         onOpenCircuits: (() -> Void)? = nil,
         onImportFile: (() -> Void)? = nil,
+        onOpenPlanning: (() -> Void)? = nil,
+        onOpenDuo: (() -> Void)? = nil,
         onApply: @escaping (RouteSearchSelection, RouteSearchSelection) -> Void
     ) {
         self.initialStart = initialStart
         self.initialEnd = initialEnd
         self.onOpenCircuits = onOpenCircuits
         self.onImportFile = onImportFile
+        self.onOpenPlanning = onOpenPlanning
+        self.onOpenDuo = onOpenDuo
         self.onApply = onApply
         _startQuery = State(initialValue: initialStart?.title ?? "")
         _endQuery = State(initialValue: initialEnd?.title ?? "")
@@ -3817,6 +3842,10 @@ private struct RouteSearchSheet: View {
                     selection: endSelection,
                     field: .end
                 )
+
+                if !savedPlaces.isEmpty && activeResults.isEmpty && !isResolvingSelection {
+                    savedPlacesRow
+                }
 
                 if let errorMessage {
                     Text(errorMessage)
@@ -3890,6 +3919,7 @@ private struct RouteSearchSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
+            savedPlaces = SavedPlace.load()
             if startSelection == nil {
                 focusedField = .start
             } else if endSelection == nil {
@@ -3898,9 +3928,77 @@ private struct RouteSearchSheet: View {
         }
     }
 
+    /// Maison, chez un pote, le lycée… : un geste remplit le champ en cours (Départ, sinon Arrivée).
+    private var savedPlacesRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(savedPlaces) { place in
+                    Button {
+                        pick(place)
+                    } label: {
+                        Label(place.name, systemImage: place.icon)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 36)
+                            .background(Color.accentColor.opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func pick(_ place: SavedPlace) {
+        let field = focusedField ?? (startSelection == nil ? .start : (endSelection == nil ? .end : lastEditedField))
+        let selection = RouteSearchSelection(title: place.name, coordinate: place.coordinate)
+        errorMessage = nil
+        switch field {
+        case .start:
+            startSelection = selection
+            startQuery = place.name
+            focusedField = endSelection == nil ? .end : nil
+        case .end:
+            endSelection = selection
+            endQuery = place.name
+            focusedField = nil
+        }
+    }
+
+    /// Une grosse tuile : planning de la journée, duo avec un pote.
+    private func featureTile(icon: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button {
+            dismiss()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundStyle(.black)
+                    .frame(width: 40, height: 40)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// Ce qu'on peut faire avec un trajet : affiché tant qu'aucune suggestion n'est à l'écran.
     private var possibilitiesCard: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let onOpenPlanning {
+                featureTile(icon: "calendar.badge.clock", title: "Planning de la journée", detail: "Lycée le matin, chez un pote à 17 h… ta loc suit ta journée toute seule.", action: onOpenPlanning)
+            }
+            if let onOpenDuo {
+                featureTile(icon: "person.2.fill", title: "Duo : bouge avec un pote", detail: "Ton pote tape ton code : partout où tu vas, il te suit en direct, à quelques mètres.", action: onOpenDuo)
+            }
             Text("Une fois ton trajet créé, tu peux :")
                 .font(.subheadline.weight(.semibold))
 
@@ -4222,10 +4320,20 @@ struct BookmarksView: View {
     let onSelect: (LocationBookmark) -> Void
     let onSelectDestination: (CLLocationCoordinate2D, String) -> Void
     let onDelete: (IndexSet) -> Void
+    var onSave: () -> Void = {}
+
+    @AppStorage("homeLatitude") private var homeLatitude: Double = 0
+    @AppStorage("homeLongitude") private var homeLongitude: Double = 0
+    @AppStorage("homeAddress") private var homeAddress = ""
 
     @State private var tab = 0
     @State private var category = Destination.Category.all
     @State private var filter = ""
+    @State private var showAddPlace = false
+    @State private var showHomeEditor = false
+    @State private var editing: LocationBookmark?
+
+    private var hasHome: Bool { homeLatitude != 0 || homeLongitude != 0 }
 
     private var destinations: [Destination] {
         let query = filter.trimmingCharacters(in: .whitespaces)
@@ -4241,27 +4349,114 @@ struct BookmarksView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Liste", selection: $tab) {
-                    Text("Destinations").tag(0)
-                    Text("Favoris").tag(1)
+                    Text("Mes adresses").tag(0)
+                    Text("Destinations").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
 
                 if tab == 0 {
-                    destinationList
+                    placesList
                 } else {
-                    bookmarkList
+                    destinationList
                 }
             }
-            .navigationTitle(tab == 0 ? "Destinations" : "Favoris")
+            .navigationTitle(tab == 0 ? "Mes adresses" : "Destinations")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if tab == 1 && !bookmarks.isEmpty {
-                    EditButton()
+            .sheet(isPresented: $showAddPlace) {
+                AddPlaceSheet { name, icon, address, coordinate in
+                    bookmarks.append(LocationBookmark(name: name, latitude: coordinate.latitude, longitude: coordinate.longitude, icon: icon, address: address))
+                    onSave()
+                }
+            }
+            .sheet(isPresented: $showHomeEditor) {
+                AddPlaceSheet(title: "Ma maison", askName: false) { _, _, address, coordinate in
+                    homeLatitude = coordinate.latitude
+                    homeLongitude = coordinate.longitude
+                    homeAddress = address
+                }
+            }
+            .sheet(item: $editing) { place in
+                AddPlaceSheet(title: "Modifier l'adresse", initialName: place.name, initialIcon: place.icon ?? PlaceIcon.other.rawValue) { name, icon, address, coordinate in
+                    if let index = bookmarks.firstIndex(where: { $0.id == place.id }) {
+                        bookmarks[index] = LocationBookmark(id: place.id, name: name, latitude: coordinate.latitude, longitude: coordinate.longitude, icon: icon, address: address)
+                        onSave()
+                    }
                 }
             }
         }
+    }
+
+    /// Maison en premier, puis les adresses nommées (chez un pote, le lycée…), comme dans un GPS.
+    private var placesList: some View {
+        List {
+            Section {
+                Button {
+                    if hasHome {
+                        onSelect(LocationBookmark(name: "Maison", latitude: homeLatitude, longitude: homeLongitude))
+                    } else {
+                        showHomeEditor = true
+                    }
+                } label: {
+                    placeRow(icon: "house.fill", title: "Maison", subtitle: hasHome ? (homeAddress.isEmpty ? "Choisie sur la carte" : homeAddress) : "Ajoute ton adresse : elle sert au faux voyage, au retour discret et aux trajets", highlighted: !hasHome)
+                }
+                .swipeActions {
+                    if hasHome {
+                        Button("Modifier") { showHomeEditor = true }.tint(.blue)
+                    }
+                }
+                if hasHome {
+                    Button("Changer l'adresse de ma maison") { showHomeEditor = true }
+                        .font(.footnote.weight(.semibold))
+                }
+            }
+
+            Section {
+                ForEach(bookmarks) { bookmark in
+                    Button {
+                        onSelect(bookmark)
+                    } label: {
+                        placeRow(icon: bookmark.icon ?? "star.fill", title: bookmark.name, subtitle: bookmark.address ?? String(format: "%.5f, %.5f", bookmark.latitude, bookmark.longitude), highlighted: false)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button("Supprimer", role: .destructive) {
+                            if let index = bookmarks.firstIndex(where: { $0.id == bookmark.id }) {
+                                onDelete(IndexSet(integer: index))
+                            }
+                        }
+                        Button("Modifier") { editing = bookmark }.tint(.blue)
+                    }
+                }
+                Button {
+                    showAddPlace = true
+                } label: {
+                    Label("Ajouter une adresse", systemImage: "plus.circle.fill")
+                        .font(.body.weight(.semibold))
+                }
+            } header: {
+                Text("Mes adresses")
+            } footer: {
+                Text("Chez un pote, ton lycée, ton resto préféré… Touche une adresse pour t'y téléporter. Elles apparaissent aussi dans Trajets. Glisse vers la gauche pour modifier ou supprimer.")
+            }
+        }
+    }
+
+    private func placeRow(icon: String, title: String, subtitle: String, highlighted: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.headline)
+                .foregroundStyle(.black)
+                .frame(width: 38, height: 38)
+                .background(Color.accentColor.opacity(highlighted ? 0.6 : 1), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
     }
 
     private var destinationList: some View {
@@ -4314,35 +4509,6 @@ struct BookmarksView: View {
         }
         .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filtrer les destinations")
         .scrollDismissesKeyboard(.immediately)
-    }
-
-    private var bookmarkList: some View {
-        Group {
-            if bookmarks.isEmpty {
-                ContentUnavailableView(
-                    "Aucun favori",
-                    systemImage: "bookmark.slash",
-                    description: Text("Choisis un lieu sur la carte puis touche l'étoile ☆ pour l'enregistrer ici.")
-                )
-            } else {
-                List {
-                    ForEach(bookmarks) { bookmark in
-                        Button {
-                            onSelect(bookmark)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(bookmark.name)
-                                    .foregroundStyle(.primary)
-                                Text(String(format: "%.6f, %.6f", bookmark.latitude, bookmark.longitude))
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .onDelete(perform: onDelete)
-                }
-            }
-        }
     }
 }
 
