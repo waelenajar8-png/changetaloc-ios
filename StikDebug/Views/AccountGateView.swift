@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SafariServices
 
 private let brandYellow = Color(red: 1.0, green: 0.9, blue: 0.0)
 
@@ -102,6 +103,10 @@ private struct LoginView: View {
     @State private var errorMessage: String?
     @State private var infoMessage: String?
     @FocusState private var focus: Field?
+    /// Connexion par le navigateur (Google ou e-mail) : page du site ouverte dans l'app, puis l'app attend la confirmation.
+    @State private var linkURL: URL?
+    @State private var linkCode: String?
+    @State private var linkStarting = false
 
     private enum Field { case email, password, code }
 
@@ -122,6 +127,33 @@ private struct LoginView: View {
                 VStack(spacing: 28) {
                     BrandHeader(subtitle: withPassword ? "Connecte-toi avec l'e-mail et le mot de passe de ton compte ChangeTaLoc." : "Entre l'e-mail utilisé au paiement : on t'envoie un code.")
                         .padding(.top, 56)
+
+                    VStack(spacing: 10) {
+                        Button(action: startGoogle) {
+                            HStack(spacing: 10) {
+                                if linkStarting {
+                                    ProgressView().tint(.black)
+                                } else {
+                                    Text("G").font(.system(size: 20, weight: .heavy, design: .rounded)).foregroundStyle(Color(red: 0.26, green: 0.52, blue: 0.96))
+                                    Text("Continuer avec Google").font(.headline)
+                                }
+                            }
+                            .foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .disabled(linkStarting)
+                        Text("Le plus simple si tu as créé ton compte avec Google. Marche aussi avec ton e-mail.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .multilineTextAlignment(.center)
+                        HStack {
+                            Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+                            Text("ou").font(.footnote).foregroundStyle(.white.opacity(0.5))
+                            Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+                        }
+                        .padding(.vertical, 6)
+                    }
 
                     VStack(spacing: 12) {
                         TextField("", text: $email, prompt: Text("E-mail").foregroundStyle(.white.opacity(0.4)))
@@ -201,6 +233,55 @@ private struct LoginView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
+        .sheet(item: Binding(get: { linkURL.map(LinkPage.init) }, set: { if $0 == nil { linkURL = nil } })) { page in
+            SafariSheet(url: page.url).ignoresSafeArea()
+        }
+        .task(id: linkCode) { await waitForLink() }
+    }
+
+    private func startGoogle() {
+        errorMessage = nil
+        focus = nil
+        linkStarting = true
+        Task {
+            let link = await account.startBrowserLink()
+            await MainActor.run {
+                linkStarting = false
+                guard let link else {
+                    errorMessage = "Pas de connexion à Internet. Réessaie."
+                    return
+                }
+                linkCode = link.code
+                linkURL = link.url
+            }
+        }
+    }
+
+    /// Tant que la page est ouverte (et un peu après), on demande au site si le client a confirmé.
+    private func waitForLink() async {
+        guard let code = linkCode else { return }
+        for _ in 0..<300 { // 10 minutes max
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if Task.isCancelled { return }
+            switch await account.pollBrowserLink(code: code) {
+            case .waiting:
+                continue
+            case .done:
+                await MainActor.run { linkURL = nil; linkCode = nil }
+                return
+            case .expired:
+                await MainActor.run {
+                    linkURL = nil
+                    linkCode = nil
+                    errorMessage = "La connexion a expiré. Touche à nouveau « Continuer avec Google »."
+                }
+                return
+            case .failed(let message):
+                await MainActor.run { linkURL = nil; linkCode = nil; errorMessage = message }
+                return
+            }
+        }
+        await MainActor.run { linkCode = nil }
     }
 
     private func submit() {
@@ -242,6 +323,24 @@ private struct LoginView: View {
             }
         }
     }
+}
+
+private struct LinkPage: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// Page du site dans l'app (Safari intégré) : Google accepte ce navigateur pour se connecter.
+private struct SafariSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let vc = SFSafariViewController(url: url)
+        vc.preferredControlTintColor = UIColor(red: 1.0, green: 0.9, blue: 0.0, alpha: 1)
+        vc.preferredBarTintColor = .black
+        vc.dismissButtonStyle = .close
+        return vc
+    }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
 private extension View {

@@ -213,6 +213,40 @@ final class AccountStore: ObservableObject {
         }
     }
 
+    // MARK: - Connexion par le navigateur (Google ou e-mail)
+
+    enum LinkPoll { case waiting, done, expired, failed(String) }
+
+    /// Demande un code de liaison au site. Renvoie l'adresse de la page à ouvrir (connexion Google ou e-mail, puis « Oui, connecter l'app »).
+    func startBrowserLink() async -> (code: String, url: URL)? {
+        guard let json = try? await post(path: "/api/app/link/start", body: ["device": "iphone"], token: nil),
+              let code = json["code"] as? String,
+              let text = json["url"] as? String,
+              let url = URL(string: text), url.host == Self.siteURL.host else { return nil }
+        return (code, url)
+    }
+
+    /// Vérifie si le client a confirmé dans la page. La session n'est remise qu'une fois, puis l'app est connectée.
+    func pollBrowserLink(code: String) async -> LinkPoll {
+        do {
+            let json = try await post(path: "/api/app/link/poll", body: ["code": code], token: nil)
+            guard (json["status"] as? String) == "ok" else { return .waiting }
+            guard let newSession = Self.session(from: json) else { return .failed("Réponse inattendue du serveur.") }
+            await MainActor.run {
+                self.session = newSession
+                self.saveSession(newSession)
+                self.email = newSession.email
+                self.state = .loading
+            }
+            await check()
+            return .done
+        } catch RequestError.server {
+            return .expired
+        } catch {
+            return .waiting // réseau capricieux : on réessaie au tour suivant
+        }
+    }
+
     func signOut() {
         stopSimulation()
         session = nil
