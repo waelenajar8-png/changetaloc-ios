@@ -4554,7 +4554,7 @@ private struct UpgradeSheet: View {
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    Text(isTrial ? "Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : pas convaincu, résilie depuis ton compte avant la fin des 24 h et tu ne paies rien." : "Sans engagement. L'Illimité se paie une seule fois, à vie.")
+                    Text(isTrial ? "Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : tu résilies en 1 clic depuis ton compte, et l'abonnement s'arrête à la fin de la période payée." : "Sans engagement. L'Illimité se paie une seule fois, à vie.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
