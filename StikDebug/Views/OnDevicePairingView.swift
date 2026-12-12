@@ -249,7 +249,7 @@ private struct PairingFilePlacementView: View {
                     Text("Choisis une app")
                 } footer: {
                     Text(target == nil
-                         ? "LocalDevVPN doit être activé. Seules les apps compatibles sont listées."
+                         ? "Le VPN (WireGuard) doit être activé. Seules les apps compatibles sont listées."
                          : "Garde les deux appareils sur le même Wi-Fi. Seules les apps compatibles sont listées.")
                 }
                 if let placingApp {

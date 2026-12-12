@@ -34,6 +34,22 @@ jobs:
         with:
           xcode-version: '27.1'
 
+      - name: 2b. Build em_proxy (WireGuard loopback, remplace LocalDevVPN)
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          fi
+          if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
+          # Même Rust que libidevice_ffi.a (1.98.1) : les deux bibliothèques partagent alors la même std, sans doublons au lien.
+          rustup toolchain install 1.98.1 --profile minimal --target aarch64-apple-ios
+          git clone --quiet https://github.com/SideStore/em_proxy "$RUNNER_TEMP/em_proxy"
+          git -C "$RUNNER_TEMP/em_proxy" checkout --quiet 6e117e140ca7cff4ff106bdefa18147552a0e592
+          cd "$RUNNER_TEMP/em_proxy"
+          IPHONEOS_DEPLOYMENT_TARGET=17.4 \
+            BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphoneos --show-sdk-path)" \
+            cargo +1.98.1 build --release --target aarch64-apple-ios
+          cp target/aarch64-apple-ios/release/libem_proxy.a "$GITHUB_WORKSPACE/StikDebug/idevice/libem_proxy.a"
+
       - name: 3. Compile Project Archive
         run: |
           xcodebuild clean archive \
@@ -87,6 +103,22 @@ jobs:
           target_commitish: ${{ github.sha }}
           body: Dernière version de l'app, installée par l'assistant ChangeTaLoc.
           files: ChangeTaLoc.ipa
+          fail_on_unmatched_files: true
+
+      - name: Publish the beta app (branche de test)
+        if: github.ref == 'refs/heads/wireguard'
+        run: cp StikDebug.ipa ChangeTaLoc-beta.ipa
+
+      - name: Update the "app-beta" pre-release
+        if: github.ref == 'refs/heads/wireguard'
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ChangeTaLoc (bêta WireGuard)
+          tag_name: app-beta
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: Version de test (WireGuard à la place de LocalDevVPN). Pas installée par l'assistant.
+          files: ChangeTaLoc-beta.ipa
           fail_on_unmatched_files: true
 
       - name: Read version

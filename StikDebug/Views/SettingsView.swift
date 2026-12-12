@@ -38,6 +38,7 @@ struct SettingsView: View {
     @State private var isImportingFile = false
     @State private var pairingImportMessage: (text: String, isError: Bool)?
     @State private var showDDIConfirmation = false
+    @State private var showWireGuardSetup = false
     @State private var isRedownloadingDDI = false
     @State private var ddiDownloadProgress: Double = 0.0
     @State private var ddiStatusMessage: String = ""
@@ -214,8 +215,8 @@ struct SettingsView: View {
                 }
 
                 Section("Aide") {
-                    Button(action: connectLocalDevVPN) {
-                        Label("Ouvrir LocalDevVPN", systemImage: "network")
+                    Button { showWireGuardSetup = true } label: {
+                        Label("Activer le VPN (WireGuard)", systemImage: "network")
                     }
                     Link(destination: URL(string: "https://changetaloc.com/aide")!) {
                         Label("Aide et contact", systemImage: "questionmark.circle")
@@ -233,6 +234,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Réglages")
+            .sheet(isPresented: $showWireGuardSetup) { WireGuardSetupView() }
             .background(KeyboardTapDismissal())
             .scrollDismissesKeyboard(.interactively)
         }
@@ -444,16 +446,3 @@ private struct KeyboardTapDismissal: UIViewRepresentable {
     }
 }
 
-func connectLocalDevVPN() {
-    let callbackScheme = ProcessInfo.processInfo.environment["LC_HOME_PATH"] != nil
-        ? "livecontainer"
-        : "stikdebug"
-    guard let url = URL(string: "localdevvpn://enable?scheme=\(callbackScheme)") else { return }
-    UIApplication.shared.open(url, options: [:]) { opened in
-        if !opened {
-            DispatchQueue.main.async {
-                UIApplication.shared.open(URL(string: "https://apps.apple.com/us/app/localdevvpn/id6755608044")!)
-            }
-        }
-    }
-}

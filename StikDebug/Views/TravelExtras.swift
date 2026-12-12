@@ -894,7 +894,7 @@ struct PlanningSheet: View {
         NavigationStack {
             List {
                 Section {
-                    Text("Prépare ta journée : à chaque heure, ta position change toute seule pour le lieu prévu. Laisse l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé.")
+                    Text("Prépare ta journée : à chaque heure, ta position change toute seule pour le lieu prévu. Laisse l'app ouverte (ou en arrière-plan) avec le VPN activé.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -1114,7 +1114,7 @@ struct DuoSheet: View {
                 case .some(.follower):
                     Section {
                         Label("Tu suis ton pote (code \(duo.code ?? ""))", systemImage: "person.2.fill")
-                        Text("Ta position suit la sienne toutes les 4 secondes. Garde l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé.")
+                        Text("Ta position suit la sienne toutes les 4 secondes. Garde l'app ouverte (ou en arrière-plan) avec le VPN activé.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }

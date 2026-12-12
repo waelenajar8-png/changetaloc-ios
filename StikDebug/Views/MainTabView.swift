@@ -380,7 +380,7 @@ struct MainTabView: View {
                 } else {
                     showAlert(
                         title: "Changement impossible",
-                        message: "Impossible de changer la position (erreur \(code)). Vérifie que LocalDevVPN est activé.",
+                        message: "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard.",
                         showOk: true
                     )
                 }

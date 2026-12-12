@@ -28,10 +28,10 @@ struct ConnectionDiagnosis: Equatable {
         case .deviceLocked: return String(localized: "iPhone verrouillé")
         case .developerMode: return String(localized: "Mode développeur désactivé")
         case .developerService: return String(localized: "Service développeur indisponible")
-        case .cellular: return FirstConnection.done ? String(localized: "Active le mode avion") : String(localized: "Première connexion en Wi-Fi")
+        case .cellular: return FirstConnection.done ? String(localized: "Connecte-toi à un Wi-Fi") : String(localized: "Première connexion en Wi-Fi")
         case .networkUnavailable: return String(localized: "Désactive le mode avion")
-        case .noVPN: return String(localized: "Active LocalDevVPN")
-        case .vpnUnresponsive: return String(localized: "LocalDevVPN ne répond pas")
+        case .noVPN: return String(localized: "Active le VPN (WireGuard)")
+        case .vpnUnresponsive: return String(localized: "Le VPN ne répond pas")
         case .serviceUnreachable: return String(localized: "iPhone injoignable")
         case .unknown: return String(localized: "Connexion impossible")
         }
@@ -44,7 +44,7 @@ struct ConnectionDiagnosis: Equatable {
         case .deviceLocked: return "lock.fill"
         case .developerMode: return "hammer.fill"
         case .developerService: return "externaldrive.badge.exclamationmark"
-        case .cellular: return FirstConnection.done ? "airplane" : "wifi"
+        case .cellular: return "wifi"
         case .networkUnavailable: return "airplane"
         case .noVPN, .vpnUnresponsive: return "shield.slash"
         case .serviceUnreachable: return "antenna.radiowaves.left.and.right.slash"
@@ -60,7 +60,7 @@ struct ConnectionDiagnosis: Equatable {
         switch problem {
         case .cellular: return "Réseau mobile (4G/5G)"
         case .networkUnavailable: return "Ni Wi-Fi ni réseau mobile"
-        case .noVPN: return "LocalDevVPN désactivé"
+        case .noVPN: return "VPN désactivé"
         case .unknown: return nil
         default: return title
         }
@@ -83,19 +83,19 @@ struct ConnectionDiagnosis: Equatable {
             return String(localized: "Vérifie que le mode développeur est activé, puis réessaie. Si ça continue, utilise « Réparer la connexion » dans Réglages.")
         case .cellular:
             if !FirstConnection.done {
-                return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse LocalDevVPN activé et touche Réessayer. Déjà connecté une fois en Wi-Fi ? Alors en 4G/5G : active le mode avion, reviens ici, touche Réessayer, puis désactive le mode avion.")
+                return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse le VPN ChangeTaLoc activé dans WireGuard et touche Réessayer.")
             }
-            return String(localized: "En 4G/5G : laisse LocalDevVPN activé, active le mode avion (glisse depuis le coin en haut à droite), reviens ici et touche Réessayer. Une fois connecté, tu peux désactiver le mode avion. Si l'iPhone a redémarré depuis, refais la connexion en Wi-Fi.")
+            return String(localized: "En 4G/5G, la connexion peut ne pas passer : connecte-toi à un Wi-Fi le temps de la connexion, laisse le VPN activé et touche Réessayer. Avec LocalDevVPN, tu peux aussi activer le mode avion, toucher Réessayer, puis le désactiver.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:
-            return String(localized: "Ouvre LocalDevVPN, touche Connecter, puis reviens dans ChangeTaLoc et réessaie.")
+            return String(localized: "Ouvre WireGuard, active « ChangeTaLoc », puis reviens ici et réessaie. Pas encore installé ? Touche « Activer le VPN ».")
         case .vpnUnresponsive:
-            return String(localized: "Active LocalDevVPN, puis reviens ici.")
+            return String(localized: "Dans WireGuard, désactive puis réactive « ChangeTaLoc », reviens ici et réessaie.")
         case .serviceUnreachable:
             return isLocal
-                ? String(localized: "L'iPhone ne répond pas. Redémarre-le, réactive LocalDevVPN et réessaie.")
-                : String(localized: "L'iPhone ne répond pas. Redémarre-le, réactive LocalDevVPN et réessaie.")
+                ? String(localized: "L'iPhone ne répond pas. Redémarre-le, réactive le VPN dans WireGuard, rouvre ChangeTaLoc et réessaie.")
+                : String(localized: "L'iPhone ne répond pas. Redémarre-le, réactive le VPN dans WireGuard, rouvre ChangeTaLoc et réessaie.")
         case .unknown:
             return String(localized: "Déverrouille l'iPhone et réessaie. Si l'erreur continue, redémarre l'iPhone.")
         }

@@ -98,7 +98,7 @@ final class MountingProgress: ObservableObject {
             } else if let mountError {
                 LogManager.shared.addErrorLog("Failed to mount DDI: \(mountError)")
                 // La préparation demande Internet (signature Apple) : en mode avion, elle échoue.
-                let advice = "Cette étape a besoin d'Internet : connecte l'iPhone à un Wi-Fi (sans mode avion), laisse LocalDevVPN activé, puis touche Réessayer. Ensuite, la 4G/5G avec le mode avion suffira."
+                let advice = "Cette étape a besoin d'Internet : connecte l'iPhone à un Wi-Fi (sans mode avion), laisse le VPN activé dans WireGuard, puis touche Réessayer."
                 showAlert(title: "Préparation de l'iPhone impossible", message: advice + "\n\nDétail : " + mountError, showOk: true, showTryAgain: true) { shouldTryAgain in
                     if shouldTryAgain {
                         self.pubMount()

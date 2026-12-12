@@ -4,6 +4,7 @@ import UIKit
 struct DeviceConnectionStatusView: View {
     @ObservedObject private var tunnel = TunnelManager.shared
     @State private var didCopy = false
+    @State private var showWireGuardSetup = false
     var isReadingApps = false
     var hasConfirmedApps = true
     var errorMessage: String?
@@ -37,8 +38,8 @@ struct DeviceConnectionStatusView: View {
             } else if !isWorking, !tunnel.isConnected {
                 // Cause encore inconnue : on donne quand même les deux gestes qui règlent presque tout.
                 Text(FirstConnection.done
-                     ? "Vérifie que LocalDevVPN est activé. En 4G/5G, active le mode avion, puis touche Réessayer."
-                     : "Vérifie que LocalDevVPN est activé. La première connexion se fait en Wi-Fi ; ensuite, en 4G/5G, active le mode avion, puis touche Réessayer.")
+                     ? "Vérifie que le VPN ChangeTaLoc est activé dans WireGuard. En 4G/5G, connecte-toi à un Wi-Fi le temps de la connexion, puis touche Réessayer."
+                     : "Vérifie que le VPN ChangeTaLoc est activé dans WireGuard. La première connexion se fait en Wi-Fi.")
                     .font(.subheadline)
             }
             if !isWorking, !tunnel.isConnected || diagnosis != nil {
@@ -66,15 +67,15 @@ struct DeviceConnectionStatusView: View {
             VStack(alignment: .leading, spacing: 4) {
                 diagnosisSummary
                 if !isWorking, diagnosis?.canConnectVPN == true {
-                    Button(action: connectLocalDevVPN) {
-                        Text("Ouvrir LocalDevVPN")
+                    Button { showWireGuardSetup = true } label: {
+                        Text("Activer le VPN (WireGuard)")
                             .font(.subheadline)
                             .foregroundStyle(.tint)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityHint("Ouvre l'app LocalDevVPN")
+                    .accessibilityHint("Explique comment activer le VPN WireGuard")
                 }
                 if !isWorking, tunnel.isConnected, errorMessage == nil, let notice = tunnel.connectionNotice {
                     Text(notice)
@@ -112,5 +113,6 @@ struct DeviceConnectionStatusView: View {
             tunnel.refreshDiagnosis()
         }
         .onChange(of: errorDetail) { _, _ in didCopy = false }
+        .sheet(isPresented: $showWireGuardSetup) { WireGuardSetupView() }
     }
 }

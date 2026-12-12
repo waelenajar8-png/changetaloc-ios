@@ -11,9 +11,12 @@ import SwiftUI
 struct StikDebugApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var shouldAttemptTunnelReconnect = false
+    @State private var backgroundSince: Date?
 
     init() {
         AppBootstrapper.configure()
+        // Répond au VPN WireGuard (remplace LocalDevVPN, retiré de l'App Store) : avant toute connexion à l'iPhone.
+        LoopbackServer.start()
     }
 
     var body: some Scene {
@@ -32,7 +35,15 @@ struct StikDebugApp: App {
         switch newPhase {
         case .background:
             shouldAttemptTunnelReconnect = true
+            backgroundSince = Date()
         case .active:
+            // Longtemps en arrière-plan sans rester actif : iOS a pu reprendre la prise du serveur WireGuard.
+            if let since = backgroundSince, Date().timeIntervalSince(since) > 300 {
+                LoopbackServer.restart()
+            } else {
+                LoopbackServer.start()
+            }
+            backgroundSince = nil
             if shouldAttemptTunnelReconnect {
                 shouldAttemptTunnelReconnect = false
                 startTunnelInBackground(showErrorUI: false)

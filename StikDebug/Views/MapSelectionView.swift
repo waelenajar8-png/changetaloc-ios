@@ -2658,7 +2658,7 @@ struct LocationSimulationView: View {
                 planningTask = nil
             }
             alertTitle = "Planning lancé"
-            alertMessage = "\(steps.count) étape\(steps.count > 1 ? "s" : "") aujourd'hui. Garde l'app ouverte (ou en arrière-plan) avec LocalDevVPN activé."
+            alertMessage = "\(steps.count) étape\(steps.count > 1 ? "s" : "") aujourd'hui. Garde l'app ouverte (ou en arrière-plan) avec le VPN activé."
             showAlert = true
         }
     }
@@ -2681,7 +2681,7 @@ struct LocationSimulationView: View {
         runLocationCommand(
             errorTitle: "Changement impossible",
             errorMessage: { code in
-                "Impossible de changer la position (erreur \(code)). Vérifie que LocalDevVPN est activé."
+                "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard."
             },
             operation: { locationUpdateCode(for: coord) }
         ) {
@@ -3024,7 +3024,7 @@ struct LocationSimulationView: View {
         runLocationCommand(
             errorTitle: "Départ impossible",
             errorMessage: { code in
-                "Impossible de se placer au point de départ (erreur \(code)). Vérifie que LocalDevVPN est activé."
+                "Impossible de se placer au point de départ (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard."
             },
             operation: { locationUpdateCode(for: firstCoordinate) }
         ) {
@@ -3254,7 +3254,7 @@ struct LocationSimulationView: View {
         runLocationCommand(
             errorTitle: "Changement impossible",
             errorMessage: { code in
-                "Impossible de changer la position (erreur \(code)). Vérifie que LocalDevVPN est activé, puis utilise « Réparer la connexion » dans Réglages."
+                "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard, puis utilise « Réparer la connexion » dans Réglages."
             },
             operation: { locationUpdateCode(for: coord) }
         ) {
@@ -3295,7 +3295,7 @@ struct LocationSimulationView: View {
         runLocationCommand(
             errorTitle: "Trajet impossible",
             errorMessage: { code in
-                "Impossible de lancer le trajet (erreur \(code)). Vérifie que LocalDevVPN est activé, puis utilise « Réparer la connexion » dans Réglages."
+                "Impossible de lancer le trajet (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard, puis utilise « Réparer la connexion » dans Réglages."
             },
             operation: { locationUpdateCode(for: firstCoordinate) }
         ) {

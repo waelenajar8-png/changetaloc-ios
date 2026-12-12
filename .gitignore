@@ -95,3 +95,4 @@ iOSInjectionProject/
 .DS_Store
 .vscode/settings.json
 .vscode 
+StikDebug/idevice/libem_proxy.a
