@@ -73,7 +73,7 @@ struct OnDevicePairingView: View {
                 Section {
                     guideStep(1, "Ouvre Réglages sur l'iPhone.")
                     guideStep(2, "Va dans Confidentialité et sécurité › Mode développeur.")
-                    guideStep(3, "Touche « Associer à \(service.hostname) ».")
+                    guideStep(3, "Tout en bas, touche la ligne avec « \(service.hostname) ».")
                     guideStep(4, "Tape le code affiché par ChangeTaLoc ou dans sa notification.")
                 } header: {
                     Text("Sur l'iPhone")

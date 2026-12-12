@@ -37,7 +37,7 @@ private let welcomePages: [WelcomePage] = [
         id: 3,
         systemImage: "signature",
         title: "1 minute par semaine",
-        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant : tu branches ton iPhone, tu cliques sur « Mettre à jour ou renouveler » dans l'assistant, et c'est reparti. Ton abonnement n'est pas concerné."
+        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant. Installée sur l'iPhone : a-Shell mini › siboot › My apps › Refresh. Avec l'ordinateur : l'assistant › « Mettre à jour ou renouveler ». Ton abonnement n'est pas concerné."
     ),
 ]
 

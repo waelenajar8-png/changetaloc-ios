@@ -109,7 +109,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Mon compte")
                 } footer: {
-                    Text("Ce n'est pas la fin de ton abonnement. ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. Avant cette date, branche ton iPhone et clique sur « Mettre à jour ou renouveler » dans l'assistant : la signature repart pour 7 jours (1 min, inclus).")
+                    Text("Ce n'est pas la fin de ton abonnement. ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. Avant cette date, renouvelle-la (1 min, inclus). \(RenewHelp.iphone) \(RenewHelp.computer)")
                 }
 
                 Section {
@@ -145,7 +145,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Connexion à l'iPhone (avancé)")
                 } footer: {
-                    Text("Tu n'as rien à faire ici : l'assistant s'en occupe à l'installation. À utiliser seulement si le support te le demande.")
+                    Text("Tu n'as rien à faire ici : la liaison est faite à l'installation (siboot ou l'assistant). « Associer cet iPhone » sert seulement si l'app te le demande.")
                 }
 
                 Section {

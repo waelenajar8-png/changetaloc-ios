@@ -4,6 +4,14 @@ import UserNotifications
 
 /// Date à laquelle l'app cesse de s'ouvrir (signature gratuite Apple de 7 jours).
 /// Lue dans le fichier d'installation embarqué dans l'app, pour prévenir le client avant qu'il soit bloqué.
+/// Comment renouveler (7 jours) ou mettre à jour l'app : sur l'iPhone avec siboot (iOS 27), ou avec l'assistant sur ordinateur.
+/// L'app ne sait pas comment elle a été installée : on donne les deux, l'iPhone d'abord.
+enum RenewHelp {
+    static let iphone = "Sur l'iPhone : ferme ChangeTaLoc, vérifie que « ChangeTaLoc » est allumé dans WireGuard, ouvre a-Shell mini, tape siboot, puis My apps › Refresh."
+    static let computer = "Avec l'ordinateur : branche ton iPhone, ouvre l'assistant ChangeTaLoc et clique sur « Mettre à jour ou renouveler »."
+    static let updateIphone = "Sur l'iPhone : ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis Install › Custom .ipa, colle changetaloc.com/telecharger/iphone, Get puis Install."
+}
+
 enum AppExpiry {
     static let expirationDate: Date? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
@@ -29,7 +37,7 @@ enum AppExpiry {
         return "\(day) à \(time)"
     }
 
-    /// Rappels la veille et 2 h avant : « rebranche ton iPhone ».
+    /// Rappels la veille et 2 h avant : renouveler (siboot sur l'iPhone, ou l'assistant).
     static func scheduleReminders() {
         guard let expirationDate else { return }
         let center = UNUserNotificationCenter.current()
@@ -46,7 +54,7 @@ enum AppExpiry {
                 guard fireDate > Date() else { continue }
                 let content = UNMutableNotificationContent()
                 content.title = title
-                content.body = "Pour que ChangeTaLoc continue de s'ouvrir : branche ton iPhone à ton ordi, ouvre l'assistant et clique sur « Mettre à jour ou renouveler ». 1 minute, tes réglages sont gardés."
+                content.body = "1 minute, tes réglages sont gardés. Ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis My apps › Refresh. Installée avec l'ordinateur ? Assistant › « Mettre à jour ou renouveler »."
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fireDate.timeIntervalSinceNow, repeats: false)
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
@@ -93,9 +101,8 @@ struct ExpiryBadge: View {
                                 .font(.caption)
                                 .opacity(0.8)
                                 .fixedSize(horizontal: false, vertical: true)
-                            step("1", "Branche ton iPhone à ton ordinateur.")
-                            step("2", "Ouvre l'assistant ChangeTaLoc.")
-                            step("3", "Clique sur « Mettre à jour ou renouveler ».")
+                            step("📱", RenewHelp.iphone)
+                            step("💻", RenewHelp.computer)
                             Text("C'est tout. Tes réglages et tes favoris sont gardés, et c'est reparti pour 7 jours. Ton abonnement n'est pas concerné.")
                                 .font(.caption)
                                 .opacity(0.8)

@@ -56,11 +56,11 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 12
+    static let current = 13
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
-/// L'app ne peut pas se mettre à jour seule : on invite le client à rebrancher son iPhone.
+/// L'app ne peut pas se mettre à jour seule : on explique comment (siboot sur l'iPhone, ou l'assistant).
 @MainActor
 final class UpdateNotice: ObservableObject {
     static let shared = UpdateNotice()
@@ -108,7 +108,7 @@ struct UpdateBanner: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Nouvelle version disponible")
                         .font(.subheadline.weight(.semibold))
-                    Text("Branche ton iPhone à l'ordinateur, ouvre l'assistant ChangeTaLoc et clique sur « Mettre à jour ou renouveler l'app ». Tes réglages et favoris sont conservés.")
+                    Text("\(RenewHelp.updateIphone) \(RenewHelp.computer) Tes réglages et favoris sont gardés.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -342,7 +342,7 @@ struct MainTabView: View {
         guard FileManager.default.fileExists(atPath: pairingFile.path) else {
             showAlert(
                 title: "Liaison avec l'iPhone manquante",
-                message: "Relance l'assistant ChangeTaLoc sur ton ordinateur avant d'utiliser ce lien.",
+                message: "Ouvre ChangeTaLoc et touche « Associer cet iPhone » (iOS 27), ou relance l'assistant sur ton ordinateur, avant d'utiliser ce lien.",
                 showOk: true
             )
             return

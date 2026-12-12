@@ -557,7 +557,7 @@ struct DepartureTimeSheet: View {
                         .multilineTextAlignment(.center)
 
                     if let expiry = AppExpiry.expirationText {
-                        Text("Ta signature Apple expire le \(expiry) (1 min pour la renouveler avec l'assistant) : choisis un départ avant cette date.")
+                        Text("Ta signature Apple expire le \(expiry) (1 min pour la renouveler) : choisis un départ avant cette date.")
                             .font(.caption)
                             .foregroundStyle(.orange)
                             .multilineTextAlignment(.center)

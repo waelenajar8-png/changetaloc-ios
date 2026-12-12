@@ -85,13 +85,13 @@ struct ConnectionDiagnosis: Equatable {
             if !FirstConnection.done {
                 return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse le VPN ChangeTaLoc activé dans WireGuard et touche Réessayer.")
             }
-            return String(localized: "En 4G/5G, la connexion peut ne pas passer : connecte-toi à un Wi-Fi le temps de la connexion, laisse le VPN activé et touche Réessayer. Avec LocalDevVPN, tu peux aussi activer le mode avion, toucher Réessayer, puis le désactiver.")
+            return String(localized: "En 4G/5G, la connexion peut ne pas passer : connecte-toi à un Wi-Fi le temps de la connexion, laisse le VPN activé et touche Réessayer. Avec LocalDevVPN (ancienne app), tu peux aussi activer le mode avion, toucher Réessayer, puis le désactiver.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:
-            return String(localized: "Ouvre WireGuard, active « ChangeTaLoc », puis reviens ici et réessaie. Pas encore installé ? Touche « Activer le VPN ».")
+            return String(localized: "Ouvre WireGuard, active « ChangeTaLoc », puis reviens ici et réessaie. Pas encore installé ? Touche « Activer le VPN ». a-Shell mini est ouvert ? Ferme-le : il se sert du même VPN.")
         case .vpnUnresponsive:
-            return String(localized: "Dans WireGuard, désactive puis réactive « ChangeTaLoc », reviens ici et réessaie.")
+            return String(localized: "Ferme a-Shell mini s'il est ouvert (il se sert du même VPN). Puis, dans WireGuard, désactive et réactive « ChangeTaLoc », reviens ici et réessaie.")
         case .serviceUnreachable:
             return isLocal
                 ? String(localized: "L'iPhone ne répond pas. Redémarre-le, réactive le VPN dans WireGuard, rouvre ChangeTaLoc et réessaie.")
