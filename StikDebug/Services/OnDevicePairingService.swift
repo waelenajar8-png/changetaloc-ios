@@ -235,7 +235,7 @@ final class OnDevicePairingService: ObservableObject {
         var suffix = [characters[Int.random(in: 0..<26)], characters[Int.random(in: 26..<characters.count)]]
         suffix += (0..<4).map { _ in characters[Int.random(in: 0..<characters.count)] }
         suffix.shuffle()
-        return "StikDebug-\(String(suffix))"
+        return "ChangeTaLoc-\(String(suffix.prefix(4)))"
     }
 
     nonisolated private static func performPairing(

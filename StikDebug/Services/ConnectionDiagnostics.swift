@@ -70,7 +70,7 @@ struct ConnectionDiagnosis: Equatable {
         switch problem {
         case .pairingFile, .pairingRejected:
             if #available(iOS 27.0, *) {
-                return String(localized: "Rebranche ton iPhone à l'ordinateur et relance l'assistant ChangeTaLoc pour refaire la liaison.")
+                return String(localized: "Touche « Associer cet iPhone » ci-dessous : ça se fait sur l'iPhone, sans ordinateur (Wi-Fi et VPN activés).")
             }
             return String(localized: "Rebranche ton iPhone à l'ordinateur et relance l'assistant ChangeTaLoc pour refaire la liaison.")
         case .invalidAddress:

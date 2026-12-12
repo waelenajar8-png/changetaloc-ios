@@ -5,6 +5,7 @@ struct DeviceConnectionStatusView: View {
     @ObservedObject private var tunnel = TunnelManager.shared
     @State private var didCopy = false
     @State private var showWireGuardSetup = false
+    @State private var showPairing = false
     var isReadingApps = false
     var hasConfirmedApps = true
     var errorMessage: String?
@@ -77,6 +78,14 @@ struct DeviceConnectionStatusView: View {
                     .buttonStyle(.borderless)
                     .accessibilityHint("Explique comment activer le VPN WireGuard")
                 }
+                if #available(iOS 27.0, *), !isWorking, diagnosis?.problem == .pairingFile || diagnosis?.problem == .pairingRejected {
+                    Button { showPairing = true } label: {
+                        Text("Associer cet iPhone")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.tint)
+                    }
+                    .buttonStyle(.borderless)
+                }
                 if !isWorking, tunnel.isConnected, errorMessage == nil, let notice = tunnel.connectionNotice {
                     Text(notice)
                         .font(.subheadline)
@@ -114,5 +123,8 @@ struct DeviceConnectionStatusView: View {
         }
         .onChange(of: errorDetail) { _, _ in didCopy = false }
         .sheet(isPresented: $showWireGuardSetup) { WireGuardSetupView() }
+        .sheet(isPresented: $showPairing, onDismiss: { TunnelManager.shared.restart() }) {
+            NavigationStack { OnDevicePairingView(service: OnDevicePairingService.shared) }
+        }
     }
 }
