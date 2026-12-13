@@ -4516,7 +4516,7 @@ struct BookmarksView: View {
 /// Pendant l'essai : explique ce que l'abonnement débloque et ouvre le paiement immédiat sur le site.
 private struct UpgradeSheet: View {
     let feature: String
-    var tierName: String = "Trimestriel"
+    var tierName: String = "Annuel"
     var isTrial: Bool = true
     let buyURL: URL
     let onClose: () -> Void
@@ -4537,9 +4537,9 @@ private struct UpgradeSheet: View {
                     Image(systemName: "lock.open.fill")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
-                    Text(isTrial ? "\(feature) : avec l'abonnement" : "\(feature) : inclus dans le \(tierName)")
+                    Text(isTrial ? "\(feature) : avec l'abonnement" : "\(feature) : inclus dans l'\(tierName)")
                         .font(.title2.weight(.bold))
-                    Text(isTrial ? "Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite." : "Passe au \(tierName) sur changetaloc.com : ton abonnement actuel s'arrête dès que le paiement passe, tu n'es jamais prélevé deux fois.")
+                    Text(isTrial ? "Ton essai gratuit comprend les bases : te téléporter n'importe où, tes favoris et revenir à ta vraie position. Abonne-toi maintenant pour tout débloquer tout de suite." : "Passe à l'\(tierName) sur changetaloc.com : ton abonnement actuel s'arrête dès que le paiement passe, tu n'es jamais prélevé deux fois.")
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(unlocked, id: \.1) { item in
@@ -4548,13 +4548,13 @@ private struct UpgradeSheet: View {
                         }
                     }
                     Link(destination: buyURL) {
-                        Text(isTrial ? "Passer à l'abonnement maintenant" : "Passer au \(tierName)")
+                        Text(isTrial ? "Passer à l'abonnement maintenant" : "Passer à l'\(tierName)")
                             .font(.headline)
                             .foregroundStyle(.black)
                             .frame(maxWidth: .infinity, minHeight: 50)
                             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    Text(isTrial ? "Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : tu résilies en 1 clic depuis ton compte, et l'abonnement s'arrête à la fin de la période payée." : "Sans engagement. L'Illimité se paie une seule fois, à vie.")
+                    Text(isTrial ? "Ton essai s'arrête et le paiement démarre aujourd'hui : rien n'est prélevé deux fois. Sans engagement : tu résilies en 1 clic depuis ton compte, et l'abonnement s'arrête à la fin de la période payée." : "Renouvelé au même prix, résiliable en 1 clic depuis ton compte.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

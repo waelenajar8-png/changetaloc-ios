@@ -103,13 +103,10 @@ final class AccountStore: ObservableObject {
         return status != "trialing"
     }
 
-    /// Offre la moins chère qui débloque une fonction (même découpage que le site, lib/entitlements.ts).
+    /// Formule à proposer pour une fonction que l'ancienne formule du client n'inclut pas. Depuis le 13 déc. 2026, les
+    /// formules en vente (Hebdo, Mensuel, Annuel) incluent tout : on propose l'Annuel, mis en avant sur le site.
     static func tierName(for feature: String) -> String {
-        let base: Set<String> = ["teleport", "unlimited", "iphone_app", "natural", "favorites", "auto_return", "trips_basic"]
-        let fun: Set<String> = ["trips_all", "plane", "joystick", "circuits", "fake_trip", "events", "discreet_return"]
-        if base.contains(feature) { return "Mensuel" }
-        if fun.contains(feature) { return "Trimestriel" }
-        return "Illimité"
+        "Annuel"
     }
 
     // MARK: - Cycle de vie

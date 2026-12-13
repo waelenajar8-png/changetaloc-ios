@@ -1136,7 +1136,7 @@ struct DuoSheet: View {
                         }
                         .disabled(duo.busy)
                     } footer: {
-                        Text("Créer un duo : inclus dans l'Illimité. Rejoindre : tout abonnement suffit.")
+                        Text("Créer un duo : inclus dans les formules actuelles (Hebdo, Mensuel, Annuel). Rejoindre : tout abonnement suffit.")
                     }
                     Section("Rejoindre un duo") {
                         TextField("Code de ton pote", text: $input)

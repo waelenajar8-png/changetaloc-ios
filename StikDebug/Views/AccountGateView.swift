@@ -372,7 +372,7 @@ private struct BlockedView: View {
     private var message: String {
         switch reason {
         case .noSubscription:
-            return "Ton compte n'a pas encore d'abonnement. L'app iPhone (sans PC ni câble) vient avec l'abonnement : choisis ta formule sur changetaloc.com, puis reviens ici. Tu veux d'abord essayer ? L'essai gratuit (0 € aujourd'hui) se fait depuis l'assistant sur ordinateur."
+            return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur changetaloc.com (Hebdo, Mensuel ou Annuel : tout est inclus dans les trois), puis reviens ici."
         case .trialEnded:
             return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 24 h : tu ne paies rien."
         case .paymentPending:
@@ -382,7 +382,7 @@ private struct BlockedView: View {
         case .offline:
             return "Impossible de vérifier ton abonnement. Vérifie ta connexion à Internet puis réessaie."
         case .tooManyIphones:
-            return "Ton offre s'utilise sur 1 iPhone. Passe à l'Illimité pour l'avoir sur 2 iPhone, à vie. Tu as changé de téléphone ? L'ancien est libéré tout seul après 7 jours sans utilisation, ou écris-nous."
+            return "Ton ancienne formule s'utilise sur 1 iPhone. Les formules actuelles en incluent 2 : passe à l'Annuel depuis ton compte. Tu as changé de téléphone ? L'ancien est libéré tout seul après 7 jours sans utilisation, ou écris-nous."
         }
     }
 
@@ -393,7 +393,7 @@ private struct BlockedView: View {
         case .paymentPending: return "Mettre à jour le paiement"
         case .subscriptionEnded: return "Reprendre un abonnement"
         case .offline: return nil
-        case .tooManyIphones: return "Passer à l'Illimité"
+        case .tooManyIphones: return "Passer à l'Annuel"
         }
     }
 
