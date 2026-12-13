@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 13
+    static let current = 14
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -144,24 +144,36 @@ struct MainTabView: View {
     @AppStorage("didShowWelcomeGuide") private var didShowWelcomeGuide = false
     @State private var didSetInitialHome = false
     @State private var pendingLocationAction: ExternalLocationAction?
+    @State private var keyboardShown = false
 
     var body: some View {
         ZStack {
             Color.clear.ignoresSafeArea()
 
-            TabView(selection: tabSelection) {
+            // Barre du bas faite maison (13 déc. 2026) : avec la TabView d'iOS 26/27, les onglets Trajets / Événements /
+            // Favoris (simples raccourcis vers les feuilles de la carte) restaient sur un écran noir tant qu'on ne
+            // retouchait pas « Carte ». Ici, rien ne change d'écran : ces boutons ouvrent directement la feuille sur la carte.
+            ZStack {
+                // La carte reste chargée (position, feuilles, recherche) même quand Réglages est affiché par-dessus.
                 AppFeature.location.destination
-                    .tabItem { Label(AppFeature.location.title, systemImage: AppFeature.location.systemImage) }
-                    .tag(AppFeature.location.id)
-                // Raccourcis vers les feuilles de la carte : l'onglet reste sur « Carte ».
-                ForEach(MapPanelShortcut.allCases) { shortcut in
-                    Color.clear
-                        .tabItem { Label(shortcut.title, systemImage: shortcut.systemImage) }
-                        .tag(shortcut.tabID)
+                    .opacity(selection == AppFeature.settings.id ? 0 : 1)
+                    .allowsHitTesting(selection != AppFeature.settings.id)
+                    .accessibilityHidden(selection == AppFeature.settings.id)
+                if selection == AppFeature.settings.id {
+                    AppFeature.settings.destination
+                        .background(Color(.systemBackground).ignoresSafeArea())
                 }
-                AppFeature.settings.destination
-                    .tabItem { Label(AppFeature.settings.title, systemImage: AppFeature.settings.systemImage) }
-                    .tag(AppFeature.settings.id)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !keyboardShown {
+                    CTLTabBar(selection: selection, onSelect: select)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardShown = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardShown = false
             }
             .onAppear {
                 ensureSelectionIsValid()
@@ -229,30 +241,19 @@ struct MainTabView: View {
         }
     }
 
-    /// Sélection des onglets : Trajets / Circuits / Favoris ne changent pas d'onglet,
-    /// ils ramènent sur la carte et y ouvrent la feuille correspondante.
-    private var tabSelection: Binding<String> {
-        Binding(
-            get: { selection },
-            set: { newValue in
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                if let shortcut = MapPanelShortcut.allCases.first(where: { $0.tabID == newValue }) {
-                    let wasOnMap = selection == AppFeature.location.id
-                    // iOS 26/27 : si on remet la même valeur (déjà « Carte »), la TabView ne se met pas à jour et reste
-                    // sur l'onglet vide (écran noir, vu le 13 déc. 2026). On passe d'abord par l'onglet touché, puis
-                    // on revient sur la carte au tour suivant, et on ouvre la feuille une fois la carte affichée.
-                    selection = newValue
-                    DispatchQueue.main.async {
-                        selection = AppFeature.location.id
-                        DispatchQueue.main.asyncAfter(deadline: .now() + (wasOnMap ? 0.05 : 0.35)) {
-                            NotificationCenter.default.post(name: .ctlOpenMapPanel, object: shortcut.rawValue)
-                        }
-                    }
-                } else {
-                    selection = newValue
-                }
+    /// Bouton de la barre du bas touché. Trajets / Événements / Favoris ne changent pas d'écran : ils ramènent
+    /// sur la carte (si Réglages était affiché) et y ouvrent la feuille correspondante.
+    private func select(_ id: String) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if let shortcut = MapPanelShortcut.allCases.first(where: { $0.tabID == id }) {
+            let wasOnMap = selection == AppFeature.location.id
+            selection = AppFeature.location.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + (wasOnMap ? 0 : 0.15)) {
+                NotificationCenter.default.post(name: .ctlOpenMapPanel, object: shortcut.rawValue)
             }
-        )
+        } else {
+            selection = id
+        }
     }
 
     private func ensureSelectionIsValid() {
@@ -462,6 +463,66 @@ struct MainTabView_Previews: PreviewProvider {
 }
 
 /// Onglets du bas qui ouvrent une feuille de la carte au lieu d'un écran à part.
+/// Barre du bas : Carte, Trajets, Événements, Favoris, Réglages, flottante comme celle d'iOS.
+struct CTLTabBar: View {
+    let selection: String
+    let onSelect: (String) -> Void
+    private let accent = Color(red: 1.0, green: 0.9, blue: 0.0)
+
+    private struct Item: Identifiable {
+        let id: String
+        let title: LocalizedStringKey
+        let systemImage: String
+    }
+
+    private var items: [Item] {
+        [Item(id: AppFeature.location.id, title: AppFeature.location.title, systemImage: AppFeature.location.systemImage)]
+            + MapPanelShortcut.allCases.map { Item(id: $0.tabID, title: $0.title, systemImage: $0.systemImage) }
+            + [Item(id: AppFeature.settings.id, title: AppFeature.settings.title, systemImage: AppFeature.settings.systemImage)]
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items) { item in
+                let isOn = item.id == selection
+                Button {
+                    onSelect(item.id)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.systemImage)
+                            .font(.system(size: 19, weight: .semibold))
+                            .frame(height: 22)
+                        Text(item.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(isOn ? accent : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .modifier(CTLTabBarBackground())
+        .padding(.horizontal, 14)
+        .padding(.bottom, 2)
+    }
+}
+
+private struct CTLTabBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(in: Capsule())
+        } else {
+            content.background(.regularMaterial, in: Capsule())
+        }
+    }
+}
+
 enum MapPanelShortcut: String, CaseIterable, Identifiable {
     // Les circuits s'ouvrent depuis Trajets ; leur onglet laisse la place aux Événements en direct (5 déc. 2026).
     case routes, events, favorites
