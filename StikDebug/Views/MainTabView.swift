@@ -238,9 +238,15 @@ struct MainTabView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 if let shortcut = MapPanelShortcut.allCases.first(where: { $0.tabID == newValue }) {
                     let wasOnMap = selection == AppFeature.location.id
-                    selection = AppFeature.location.id
-                    DispatchQueue.main.asyncAfter(deadline: .now() + (wasOnMap ? 0 : 0.35)) {
-                        NotificationCenter.default.post(name: .ctlOpenMapPanel, object: shortcut.rawValue)
+                    // iOS 26/27 : si on remet la même valeur (déjà « Carte »), la TabView ne se met pas à jour et reste
+                    // sur l'onglet vide (écran noir, vu le 13 déc. 2026). On passe d'abord par l'onglet touché, puis
+                    // on revient sur la carte au tour suivant, et on ouvre la feuille une fois la carte affichée.
+                    selection = newValue
+                    DispatchQueue.main.async {
+                        selection = AppFeature.location.id
+                        DispatchQueue.main.asyncAfter(deadline: .now() + (wasOnMap ? 0.05 : 0.35)) {
+                            NotificationCenter.default.post(name: .ctlOpenMapPanel, object: shortcut.rawValue)
+                        }
                     }
                 } else {
                     selection = newValue
