@@ -372,7 +372,7 @@ private struct BlockedView: View {
     private var message: String {
         switch reason {
         case .noSubscription:
-            return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur changetaloc.com (Hebdo, Mensuel ou Annuel : tout est inclus dans les trois), puis reviens ici."
+            return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur changetaloc.com (Mensuel ou Annuel : tout est inclus dans les deux), puis reviens ici."
         case .trialEnded:
             return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 24 h : tu ne paies rien."
         case .paymentPending:

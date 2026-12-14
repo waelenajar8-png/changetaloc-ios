@@ -104,7 +104,7 @@ final class AccountStore: ObservableObject {
     }
 
     /// Formule à proposer pour une fonction que l'ancienne formule du client n'inclut pas. Depuis le 13 déc. 2026, les
-    /// formules en vente (Hebdo, Mensuel, Annuel) incluent tout : on propose l'Annuel, mis en avant sur le site.
+    /// formules en vente (Mensuel, Annuel) incluent tout : on propose l'Annuel, mis en avant sur le site.
     static func tierName(for feature: String) -> String {
         "Annuel"
     }
