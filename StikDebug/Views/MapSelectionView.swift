@@ -3350,7 +3350,7 @@ struct LocationSimulationView: View {
         LocationSimulationSession.shared.clearRoute()
         runLocationCommand(
             errorTitle: "Retour impossible",
-            errorMessage: { code in "Impossible de revenir à la vraie position (erreur \(code)). Redémarre l'iPhone pour la retrouver." },
+            errorMessage: { code in "Impossible de revenir à la vraie position (erreur \(code)). Vérifie que « ChangeTaLoc » est allumé dans WireGuard et que tu es en Wi-Fi, puis touche de nouveau « Vraie position ». Si ça ne marche toujours pas, redémarre l'iPhone : ta vraie position revient." },
             operation: clear_simulated_location
         ) {
             endBackgroundTask()
