@@ -170,15 +170,20 @@ final class TunnelManager: ObservableObject {
     private func handleInvalidPairingFile(_ error: NSError) {
         LogManager.shared.addInfoLog("Pairing file reported invalid; keeping existing file")
 
+        // Avant : un seul bouton « Choisir un fichier », qui envoyait une notification que plus rien n'écoute (bouton
+        // mort), et un texte « ci-dessous » qui ne désignait rien dans la fenêtre.
+        let steps: String
+        if #available(iOS 27.0, *) {
+            steps = "Ferme cette fenêtre, puis touche « Associer cet iPhone » dans le bandeau « Liaison avec l'iPhone refusée » : ça se fait sur l'iPhone, sans ordinateur (Wi-Fi et VPN activés)."
+        } else {
+            steps = "Rebranche ton iPhone à l'ordinateur et relance l'assistant ChangeTaLoc pour refaire la liaison."
+        }
         showAlert(
             title: "Liaison avec l'iPhone à refaire",
-            message: tunnelConnectionAlertMessage(for: error, diagnosis: lastDiagnosis),
+            message: "\(steps)\n\n\(connectionDiagnosticDetails())",
             showOk: true,
-            showTryAgain: false,
-            primaryButtonText: "Choisir un fichier"
-        ) { _ in
-            NotificationCenter.default.post(name: NSNotification.Name("ShowPairingFilePicker"), object: nil)
-        }
+            showTryAgain: false
+        )
     }
 
     private func runOnMain(_ work: @escaping () -> Void) {
