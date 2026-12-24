@@ -2680,9 +2680,7 @@ struct LocationSimulationView: View {
         stopJoystickLoop()
         runLocationCommand(
             errorTitle: "Changement impossible",
-            errorMessage: { code in
-                "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard."
-            },
+            errorMessage: { code in LocationFailureMessage.text(code: code) },
             operation: { locationUpdateCode(for: coord) }
         ) {
             routePlaybackCoordinate = nil
@@ -3253,9 +3251,7 @@ struct LocationSimulationView: View {
         withAnimation(.easeInOut(duration: 0.2)) { teleportPhase = .running }
         runLocationCommand(
             errorTitle: "Changement impossible",
-            errorMessage: { code in
-                "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard, puis utilise « Réparer la connexion » dans Réglages."
-            },
+            errorMessage: { code in LocationFailureMessage.text(code: code) },
             operation: { locationUpdateCode(for: coord) }
         ) {
             routePlaybackCoordinate = nil

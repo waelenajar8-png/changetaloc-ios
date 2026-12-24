@@ -358,43 +358,60 @@ private struct BlockedView: View {
     @ObservedObject private var account = AccountStore.shared
     var reason: AccountStore.BlockReason
 
+    // Adresse du support, la même que partout sur le site : chaque écran de refus la donne (audit du 24 déc. 2026).
+    private static let supportEmail = "changetaloc.fr@gmail.com"
+
+    // Formules actuelles (Mensuel, Annuel) et Illimité : 2 iPhone. Anciens Mensuel et Trimestriel : 1 seul.
+    private var twoIphones: Bool { account.tier == "illimite" }
+
     private var title: String {
         switch reason {
-        case .noSubscription: return "Choisis ta formule"
-        case .trialEnded: return "Ton essai gratuit est terminé"
+        case .noSubscription: return "Aucun abonnement sur ce compte"
+        case .trialEnded: return "Ton accès n'est pas encore activé"
         case .paymentPending: return "Paiement en attente"
-        case .subscriptionEnded: return "Ton abonnement est terminé"
-        case .offline: return "Pas de connexion"
-        case .tooManyIphones: return "Déjà utilisé sur un autre iPhone"
+        case .subscriptionEnded: return "Ton abonnement n'est plus actif"
+        case .offline: return "Vérification impossible"
+        case .tooManyIphones: return twoIphones ? "Déjà utilisé sur 2 iPhone" : "Déjà utilisé sur un autre iPhone"
         }
     }
 
+    // Règles : jamais le mot « essai » (il n'y en a plus depuis le 13 déc. 2026), toujours « quoi faire »,
+    // et « ne repaie pas » partout où un client qui a payé peut arriver par erreur.
     private var message: String {
         switch reason {
         case .noSubscription:
-            return "Ton compte n'a pas encore d'abonnement. Choisis ta formule sur changetaloc.com (Mensuel ou Annuel : tout est inclus dans les deux), puis reviens ici."
+            return "Tu es connecté avec l'adresse affichée au-dessus. Tu as payé avec une autre adresse ? Déconnecte-toi et reconnecte-toi avec celle-là. Tu viens de payer ? Attends 1 minute, puis touche « Vérifier à nouveau ». Toujours bloqué ? Ne repaie pas : écris-nous. Pas encore abonné ? Mensuel ou Annuel : tout est inclus dans les deux."
         case .trialEnded:
-            return "Ton temps d'essai est écoulé. Passe à l'abonnement maintenant pour tout débloquer tout de suite (trajets, manette, circuits…), puis reviens ici. Pas convaincu ? Résilie depuis ton compte avant la fin des 24 h : tu ne paies rien."
+            return "Tu as déjà payé ? Alors l'erreur vient de nous : ne repaie pas. Touche « Vérifier à nouveau ». Si rien ne change, écris-nous avec l'e-mail de ton compte : on te débloque. Pas encore abonné ? Choisis ta formule sur changetaloc.com."
         case .paymentPending:
-            return "Ton dernier paiement n'est pas passé. Mets à jour ton moyen de paiement pour retrouver l'accès."
+            return "Ton dernier paiement n'est pas passé. Mets à jour ton moyen de paiement pour retrouver l'accès. Tu penses que c'est une erreur ? Écris-nous."
         case .subscriptionEnded:
-            return "Reprends un abonnement pour changer de nouveau ta position."
+            return "Reprends une formule sur changetaloc.com pour changer de nouveau ta position. Tu viens de payer ? Touche « Vérifier à nouveau ». Une erreur ? Ne repaie pas : écris-nous."
         case .offline:
-            return "Impossible de vérifier ton abonnement. Vérifie ta connexion à Internet puis réessaie."
+            return "On n'arrive pas à vérifier ton abonnement. Vérifie ta connexion à Internet, puis touche « Réessayer ». Si Internet marche chez toi, le souci vient peut-être de notre site : réessaie dans quelques minutes."
         case .tooManyIphones:
-            return "Ton ancienne formule s'utilise sur 1 iPhone. Les formules actuelles en incluent 2 : passe à l'Annuel depuis ton compte. Tu as changé de téléphone ? L'ancien est libéré tout seul après 7 jours sans utilisation, ou écris-nous."
+            return twoIphones
+                ? "Ton abonnement marche sur 2 iPhone, et ce compte en a déjà 2. Tu as changé de téléphone ou réinstallé l'app ? L'ancien est libéré tout seul après 7 jours sans utilisation. Pour ne pas attendre, écris-nous. Ne repaie pas."
+                : "Ton ancienne formule marche sur 1 seul iPhone, et ce compte est déjà utilisé sur un autre. Tu as changé de téléphone ou réinstallé l'app ? L'ancien est libéré tout seul après 7 jours sans utilisation. Pour ne pas attendre, écris-nous. Tu veux 2 iPhone ? Passe au Mensuel ou à l'Annuel depuis ton compte."
         }
     }
 
     private var actionTitle: String? {
         switch reason {
         case .noSubscription: return "Voir les formules"
-        case .trialEnded: return "Passer à l'abonnement maintenant"
+        case .trialEnded: return "Ouvrir mon compte"
         case .paymentPending: return "Mettre à jour le paiement"
         case .subscriptionEnded: return "Reprendre un abonnement"
         case .offline: return nil
-        case .tooManyIphones: return "Passer à l'Annuel"
+        case .tooManyIphones: return twoIphones ? nil : "Voir les formules"
         }
+    }
+
+    // Où mène le bouton principal. Pour « accès pas encore activé », jamais vers un paiement : le site envoyait
+    // un lien « activer » qui ouvrait un second paiement à des clients qui avaient déjà payé.
+    private var actionURL: URL {
+        if reason == .trialEnded, let compte = URL(string: "https://changetaloc.com/compte") { return compte }
+        return account.buyURL
     }
 
     var body: some View {
@@ -415,16 +432,22 @@ private struct BlockedView: View {
                 Spacer()
                 VStack(spacing: 12) {
                     if let actionTitle {
-                        Link(destination: account.buyURL) {
+                        Link(destination: actionURL) {
                             PrimaryButtonLabel(title: actionTitle)
                         }
                     }
                     Button(action: account.refreshAccess) {
-                        Text(reason == .offline ? "Réessayer" : "J'ai payé, vérifier à nouveau")
+                        Text(reason == .offline ? "Réessayer" : "Vérifier à nouveau")
                             .font(.headline)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    if let support = URL(string: "mailto:\(Self.supportEmail)") {
+                        Link("Besoin d'aide ? \(Self.supportEmail)", destination: support)
+                            .font(.footnote)
+                            .tint(.white.opacity(0.8))
+                            .padding(.top, 4)
                     }
                     Button("Se déconnecter", action: account.signOut)
                         .font(.footnote)

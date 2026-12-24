@@ -79,7 +79,7 @@ final class OnDevicePairingService: ObservableObject {
                 guard self.operationID == operationID else { return }
                 self.operationID = nil
                 self.phoneOperationID = nil
-                self.phase = .failed("Local Network permission is required. Enable it in Settings, then try again.")
+                self.phase = .failed("ChangeTaLoc n'a pas accès au réseau local. Ouvre Réglages › Confidentialité et sécurité › Réseau local, active ChangeTaLoc, puis touche Réessayer.")
                 return
             }
 
@@ -269,14 +269,14 @@ final class OnDevicePairingService: ObservableObject {
         }
 
         if let prepareError {
-            return .failure(consumePairingError(prepareError, fallback: "Failed to prepare pairing host"))
+            return .failure(consumePairingError(prepareError, fallback: "L'association n'a pas pu démarrer. Ferme ChangeTaLoc, rouvre-la et réessaie."))
         }
 
         guard let host, let serviceIDPointer, let txtPointer else {
             pairable_host_free(host)
             idevice_string_free(serviceIDPointer)
             idevice_data_free(txtPointer, UInt(txtLength))
-            return .failure("Pairing host did not return its Bonjour information.")
+            return .failure("L'association n'a pas pu démarrer. Ferme ChangeTaLoc, rouvre-la et réessaie.")
         }
 
         defer {
@@ -288,14 +288,14 @@ final class OnDevicePairingService: ObservableObject {
         let serviceID = String(cString: serviceIDPointer)
         let txtData = Data(bytes: txtPointer, count: Int(txtLength))
         guard let txt = bonjourTXT(from: txtData) else {
-            return .failure("Pairing host returned invalid Bonjour information.")
+            return .failure("L'association n'a pas pu démarrer. Ferme ChangeTaLoc, rouvre-la et réessaie.")
         }
 
         let listener: Int32
         do {
             listener = try makeListener()
         } catch {
-            return .failure("Failed to start pairing listener: \(error.localizedDescription)")
+            return .failure("L'association n'a pas pu démarrer. Ferme ChangeTaLoc, rouvre-la et réessaie. (\(error.localizedDescription))")
         }
         defer { Darwin.close(listener) }
 
@@ -305,11 +305,11 @@ final class OnDevicePairingService: ObservableObject {
 
         let connection = Darwin.accept(listener, nil, nil)
         guard connection >= 0 else {
-            return .failure(errno == EBADF ? "Association annulée." : "Failed to accept pairing connection: \(posixMessage())")
+            return .failure(errno == EBADF ? "Association annulée." : "L'association a été interrompue. Touche Réessayer et laisse ChangeTaLoc ouverte pendant que tu vas dans Réglages. (\(posixMessage()))")
         }
         defer { Darwin.close(connection) }
         guard let phone = phoneAddress(for: connection), peerConnected(phone.1) else {
-            return .failure("Pairing was cancelled or the device address was unavailable.")
+            return .failure("L'association a été interrompue. Touche Réessayer et laisse ChangeTaLoc ouverte pendant que tu vas dans Réglages.")
         }
         let peerAddress = phone.0
         let isLocal = phone.1
@@ -325,12 +325,12 @@ final class OnDevicePairingService: ObservableObject {
             &peer,
             &pairingFile
         ) {
-            return .failure(consumePairingError(ffiError, fallback: "Pairing failed"))
+            return .failure(consumePairingError(ffiError, fallback: "Le code n'a pas été validé. Touche Réessayer, puis tape le nouveau code dans Réglages."))
         }
 
         guard let pairingFile else {
             rppairing_peer_device_free(peer)
-            return .failure("Pairing completed without returning a pairing file.")
+            return .failure("L'association a marché, mais le fichier n'a pas pu être enregistré. Vérifie qu'il reste de la place sur l'iPhone, puis réessaie.")
         }
         defer {
             rp_pairing_file_free(pairingFile)
@@ -348,7 +348,7 @@ final class OnDevicePairingService: ObservableObject {
             }
             var verificationAddress = sockaddr_storage()
             withUnsafeMutableBytes(of: &verificationAddress) { _ = discoveredAddress.copyBytes(to: $0) }
-            var verificationFailure = "Failed to confirm the iPhone or iPad pairing."
+            var verificationFailure = "L'association n'a pas pu être confirmée. Reste en Wi-Fi et réessaie."
             var verified = false
             for attempt in 0..<3 {
                 guard isActive() else { return .failure("Association annulée.") }
@@ -490,17 +490,17 @@ final class OnDevicePairingService: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
-            return .failure("Failed to prepare pairing file export: \(error.localizedDescription)")
+            return .failure("L'association a marché, mais le fichier n'a pas pu être enregistré. Vérifie qu'il reste de la place sur l'iPhone, puis réessaie. (\(error.localizedDescription))")
         }
         if let ffiError = fileURL.path.withCString({ rp_pairing_file_write(pairingFile, $0) }) {
-            return .failure(consumePairingError(ffiError, fallback: "Failed to save pairing file"))
+            return .failure(consumePairingError(ffiError, fallback: "L'association a marché, mais le fichier n'a pas pu être enregistré. Vérifie qu'il reste de la place sur l'iPhone, puis réessaie."))
         }
         guard isActive() else { return .failure("Association annulée.") }
         if isLocal {
             do {
                 try PairingFileStore.replace(with: fileURL)
             } catch {
-                return .failure("Failed to store local pairing file: \(error.localizedDescription)")
+                return .failure("L'association a marché, mais le fichier n'a pas pu être enregistré. Vérifie qu'il reste de la place sur l'iPhone, puis réessaie. (\(error.localizedDescription))")
             }
         } else {
             retainDirectory = true

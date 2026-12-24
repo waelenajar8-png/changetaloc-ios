@@ -276,17 +276,17 @@ struct SettingsView: View {
                 do {
                     try PairingFileStore.importFromPicker(url, fileManager: fileManager)
                     isImportingFile = false
-                    pairingImportMessage = (String(localized: "Imported successfully"), false)
+                    pairingImportMessage = (String(localized: "Fichier importé."), false)
                     startTunnelInBackground()
                     schedulePairingStatusDismiss()
                 } catch {
                     isImportingFile = false
-                    pairingImportMessage = (String(localized: "Import failed: \(error.localizedDescription)"), true)
+                    pairingImportMessage = (String(localized: "Import impossible : ce fichier n'est pas un fichier de jumelage valide. (\(error.localizedDescription))"), true)
                     schedulePairingStatusDismiss()
                 }
             case .failure(let error):
                 isImportingFile = false
-                pairingImportMessage = (String(localized: "Import failed: \(error.localizedDescription)"), true)
+                pairingImportMessage = (String(localized: "Import impossible : ce fichier n'est pas un fichier de jumelage valide. (\(error.localizedDescription))"), true)
                 schedulePairingStatusDismiss()
             }
         }
@@ -355,7 +355,7 @@ struct SettingsView: View {
             await MainActor.run {
                 isRedownloadingDDI = true
                 ddiDownloadProgress = 0
-                ddiStatusMessage = String(localized: "Preparing download…")
+                ddiStatusMessage = String(localized: "Préparation…")
                 ddiResultMessage = nil
             }
             do {
@@ -367,12 +367,12 @@ struct SettingsView: View {
                 }
                 await MainActor.run {
                     isRedownloadingDDI = false
-                    ddiResultMessage = (String(localized: "DDI files refreshed successfully."), false)
+                    ddiResultMessage = (String(localized: "Connexion réparée. Retourne sur la carte et réessaie."), false)
                 }
             } catch {
                 await MainActor.run {
                     isRedownloadingDDI = false
-                    ddiResultMessage = (String(localized: "Failed to redownload DDI files: \(error.localizedDescription)"), true)
+                    ddiResultMessage = (String(localized: "Réparation impossible : vérifie ta connexion à Internet (Wi-Fi) et réessaie dans quelques minutes. (\(error.localizedDescription))"), true)
                 }
             }
         }

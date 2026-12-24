@@ -85,7 +85,7 @@ struct ConnectionDiagnosis: Equatable {
             if !FirstConnection.done {
                 return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse le VPN ChangeTaLoc activé dans WireGuard et touche Réessayer.")
             }
-            return String(localized: "En 4G/5G, la connexion peut ne pas passer : connecte-toi à un Wi-Fi le temps de la connexion, laisse le VPN activé et touche Réessayer. Avec LocalDevVPN (ancienne app), tu peux aussi activer le mode avion, toucher Réessayer, puis le désactiver.")
+            return String(localized: "En 4G ou 5G, la connexion ne passe pas : connecte l'iPhone à un Wi-Fi, laisse « ChangeTaLoc » activé dans WireGuard et touche Réessayer. Une fois ta position changée, elle reste, même en 4G ou 5G.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:
@@ -167,7 +167,7 @@ enum ConnectionDiagnostics {
     static func connectedNotice(targetIP: String, conditions: NetworkConditions?) -> String? {
         guard targetIP == DeviceConnectionContext.defaultTargetIPAddress,
               let conditions, !conditions.wifi, !conditions.cellular else { return nil }
-        return String(localized: "Connected over Airplane Mode. You can now disable Airplane Mode if you wish, StikDebug will remain connected.")
+        return String(localized: "Connecté en mode avion. Tu peux maintenant désactiver le mode avion : ChangeTaLoc reste connecté.")
     }
 
     static func networkConditions() -> NetworkConditions? {
@@ -264,5 +264,26 @@ enum ConnectionDiagnostics {
         _ = completion.wait(timeout: .now() + 1.5)
         connection.cancel()
         return queue.sync { reachable }
+    }
+}
+
+/// Message affiché quand un changement de position échoue : ce qui se passe et quoi faire, selon le numéro d'erreur.
+/// Les numéros sont ceux de `LocationSimulationStatus` (IdeviceFFIBridge.swift) : 2 = fichier de jumelage illisible,
+/// 3 = iPhone injoignable par le VPN, 9 et 10 = service de position pas encore prêt, 11 = position refusée.
+/// Avant (audit du 24 déc. 2026) : le même message pour toutes les erreurs, « vérifie que le VPN est activé ».
+enum LocationFailureMessage {
+    static func text(code: Int32) -> String {
+        switch code {
+        case 2:
+            return "ChangeTaLoc ne retrouve pas la liaison avec ton iPhone (erreur 2). En iOS 27 : Réglages › « Associer cet iPhone ». Sinon : rebranche l'iPhone à l'ordinateur et relance l'assistant ChangeTaLoc."
+        case 3:
+            return "ChangeTaLoc n'arrive pas à joindre ton iPhone (erreur 3). 1) Reste en Wi-Fi, pas en 4G. 2) Dans WireGuard, éteins puis rallume « ChangeTaLoc ». 3) Ferme a-Shell mini s'il est ouvert. Puis réessaie."
+        case 9, 10:
+            return "La connexion à ton iPhone n'est pas encore prête (erreur \(code)). Reste en Wi-Fi, déverrouille l'iPhone, attends 30 secondes, puis réessaie. Si ça continue : Réglages › « Réparer la connexion »."
+        case 11:
+            return "La position n'a pas pu être envoyée (erreur 11). Réessaie. Si ça continue, redémarre l'iPhone."
+        default:
+            return "Impossible de changer la position (erreur \(code)). Vérifie que « ChangeTaLoc » est activé dans WireGuard, puis utilise « Réparer la connexion » dans Réglages."
+        }
     }
 }

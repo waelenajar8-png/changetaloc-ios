@@ -299,7 +299,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Lien invalide",
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Ce lien n'est pas valide.",
                 showOk: true
             )
             return
@@ -330,7 +330,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Lien invalide",
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Ce lien n'est pas valide.",
                 showOk: true
             )
             return
@@ -387,7 +387,7 @@ struct MainTabView: View {
                 } else {
                     showAlert(
                         title: "Changement impossible",
-                        message: "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard.",
+                        message: LocationFailureMessage.text(code: code),
                         showOk: true
                     )
                 }

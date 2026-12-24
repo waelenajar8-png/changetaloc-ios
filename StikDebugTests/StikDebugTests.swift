@@ -55,6 +55,17 @@ struct StikDebugTests {
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: nil, loopback: nil, reachable: nil).problem == .unknown)
     }
 
+    // Chaque numéro d'erreur de téléportation a son message : il cite le numéro (pour le support) et dit quoi faire.
+    @Test func locationFailureMessagesNameTheErrorAndTheFix() {
+        #expect(LocationFailureMessage.text(code: 2).contains("Associer cet iPhone"))
+        #expect(LocationFailureMessage.text(code: 3).contains("WireGuard"))
+        #expect(LocationFailureMessage.text(code: 9).contains("erreur 9"))
+        #expect(LocationFailureMessage.text(code: 10).contains("erreur 10"))
+        #expect(LocationFailureMessage.text(code: 11).contains("erreur 11"))
+        #expect(LocationFailureMessage.text(code: 42).contains("erreur 42"))
+        #expect(LocationFailureMessage.text(code: 3) != LocationFailureMessage.text(code: 9))
+    }
+
     @Test func genericConnectionErrorsDoNotImplyInvalidPairing() {
         let error = NSError(domain: "StikDebug", code: -9, userInfo: [NSLocalizedDescriptionKey: "Connection timed out"])
         #expect(ConnectionDiagnostics.knownProblem(error) == nil)

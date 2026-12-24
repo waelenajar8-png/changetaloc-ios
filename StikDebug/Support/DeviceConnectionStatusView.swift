@@ -102,7 +102,7 @@ struct DeviceConnectionStatusView: View {
                 Button {
                     let diagnostics = connectionDiagnosticDetails().components(separatedBy: "\n").joined(separator: ", ")
                     let detected = diagnosis?.detectedSummary.map { "Detected: \($0)\n" } ?? ""
-                    UIPasteboard.general.string = "StikDebug error:\n\(detail)\n\(detected)v\(diagnostics)"
+                    UIPasteboard.general.string = "Erreur ChangeTaLoc :\n\(detail)\n\(detected)v\(diagnostics)"
                     didCopy = true
                 } label: {
                     Image(systemName: didCopy ? "checkmark" : "doc.on.doc")
