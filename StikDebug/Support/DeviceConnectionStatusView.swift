@@ -67,7 +67,9 @@ struct DeviceConnectionStatusView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 diagnosisSummary
-                if !isWorking, diagnosis?.canConnectVPN == true {
+                // Cause encore inconnue : le texte dit de vérifier le VPN, donc le bouton d'aide WireGuard est là aussi
+                // (avant, il n'apparaissait qu'une fois la cause « VPN » trouvée).
+                if !isWorking, diagnosis?.canConnectVPN == true || (diagnosis == nil && !tunnel.isConnected) {
                     Button { showWireGuardSetup = true } label: {
                         Text("Activer le VPN (WireGuard)")
                             .font(.subheadline)
