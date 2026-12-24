@@ -368,6 +368,10 @@ struct SettingsView: View {
                 await MainActor.run {
                     isRedownloadingDDI = false
                     ddiResultMessage = (String(localized: "Connexion réparée. Retourne sur la carte et réessaie."), false)
+                    // Les fichiers viennent d'être retéléchargés : on relance la liaison, ce qui les installe sur l'iPhone.
+                    // Avant, rien ne le faisait : la réparation « réussissait » mais la téléportation échouait encore
+                    // (il fallait quitter l'app et revenir pour que ça reparte).
+                    TunnelManager.shared.restart()
                 }
             } catch {
                 await MainActor.run {
