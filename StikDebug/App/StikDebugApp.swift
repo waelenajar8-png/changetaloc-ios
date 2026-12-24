@@ -23,6 +23,10 @@ struct StikDebugApp: App {
         WindowGroup {
             AccountGateView()
                 .task {
+                    // À l'ouverture de l'app, la liaison avec l'iPhone démarre toute seule, sans fenêtre d'erreur.
+                    // Avant, elle ne démarrait qu'au retour d'arrière-plan : à froid, le bandeau restait sur
+                    // « iPhone non connecté » jusqu'à ce que le client touche « Réessayer ».
+                    startTunnelInBackground(showErrorUI: false)
                     await downloadMissingDeveloperDiskImageFiles()
                 }
                 .onChange(of: scenePhase) { _, newPhase in
