@@ -50,7 +50,9 @@ struct StikDebugTests {
     @Test func diagnosticsDistinguishVPNAndServiceFailures() {
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: false, loopback: false, reachable: false).problem == .noVPN)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: true, loopback: false, reachable: false).problem == .vpnUnresponsive)
-        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: true, loopback: false, reachable: false).problem == .vpnUnresponsive)
+        // En 4G/5G sans Wi-Fi, un VPN qui ne répond pas donne le conseil « Wi-Fi » (la 4G ne passe pas avec WireGuard).
+        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: true, loopback: false, reachable: false).problem == .cellular)
+        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: false, loopback: false, reachable: false).problem == .noVPN)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: true, loopback: true, reachable: false).problem == .serviceUnreachable)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: nil, loopback: nil, reachable: nil).problem == .unknown)
     }

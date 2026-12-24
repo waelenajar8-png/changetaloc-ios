@@ -152,8 +152,12 @@ enum ConnectionDiagnostics {
             problem = .unknown
         } else if !isLocal {
             problem = reachable == false ? .serviceUnreachable : .unknown
-        } else if hasVPN == false || (hasVPN == true && loopback == false) {
-            problem = networkUnavailable ? .networkUnavailable : (hasVPN == false ? .noVPN : .vpnUnresponsive)
+        } else if hasVPN == false {
+            problem = networkUnavailable ? .networkUnavailable : .noVPN
+        } else if hasVPN == true && loopback == false {
+            // VPN allumé mais qui ne répond pas. En 4G/5G sans Wi-Fi, c'est le cas normal depuis WireGuard (constat du
+            // 12 déc. 2026) : le bon conseil est « passe en Wi-Fi », pas « ferme a-Shell et rallume le VPN ».
+            problem = networkUnavailable ? .networkUnavailable : (cellular ? .cellular : .vpnUnresponsive)
         } else if cellular {
             problem = .cellular
         } else if loopback == true && reachable == false {
