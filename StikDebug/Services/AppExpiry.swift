@@ -7,9 +7,26 @@ import UserNotifications
 /// Comment renouveler (7 jours) ou mettre à jour l'app : sur l'iPhone avec siboot (iOS 27), ou avec l'assistant sur ordinateur.
 /// L'app ne sait pas comment elle a été installée : on donne les deux, l'iPhone d'abord.
 enum RenewHelp {
-    static let iphone = "Sur l'iPhone : ferme ChangeTaLoc, vérifie que « ChangeTaLoc » est allumé dans WireGuard, ouvre a-Shell mini, tape siboot, puis My apps › Refresh."
+    /// siboot écrit ses boutons dans la langue de l'iPhone depuis sa version 2.6 (la première langue de l'iPhone qu'il connaît).
+    /// On écrit donc les mots que le client a sous les yeux, les mêmes que dans le guide du site : « Mes apps », « Renouveler ».
+    /// Avant la relecture du 30 déc. 2026 : toujours en anglais (« My apps › Refresh »), des boutons qu'un iPhone en français ne montre pas.
+    static let sibootInFrench: Bool = {
+        let known: Set<String> = ["en", "es", "it", "vi", "fr", "zh", "ja", "ko", "pt", "tr"]
+        for tag in Locale.preferredLanguages {
+            let base = tag.split(separator: "-").first.map { $0.lowercased() } ?? ""
+            if known.contains(base) { return base == "fr" }
+        }
+        return false
+    }()
+    /// Chemin dans siboot pour renouveler l'app (7 jours de plus).
+    static let renewPath = sibootInFrench ? "« Mes apps » › « Renouveler »" : "« My apps » › « Refresh »"
+    /// Chemin dans siboot pour installer la nouvelle version.
+    static let installPath = sibootInFrench
+        ? "« Installer » › « IPA personnalisé », colle changetaloc.com/telecharger/iphone, « Obtenir » puis « Installer »"
+        : "« Install » › « Custom .ipa », colle changetaloc.com/telecharger/iphone, « Get » puis « Install »"
+    static let iphone = "Sur l'iPhone : ferme ChangeTaLoc, vérifie que « ChangeTaLoc » est allumé dans WireGuard, ouvre a-Shell mini, tape siboot, puis \(renewPath)."
     static let computer = "Avec l'ordinateur : branche ton iPhone, ouvre l'assistant ChangeTaLoc et clique sur « Mettre à jour ou renouveler »."
-    static let updateIphone = "Sur l'iPhone : ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis Install › Custom .ipa, colle changetaloc.com/telecharger/iphone, Get puis Install."
+    static let updateIphone = "Sur l'iPhone : ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis \(installPath)."
 }
 
 enum AppExpiry {
@@ -54,7 +71,7 @@ enum AppExpiry {
                 guard fireDate > Date() else { continue }
                 let content = UNMutableNotificationContent()
                 content.title = title
-                content.body = "1 minute, tes réglages sont gardés. Ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis My apps › Refresh. Installée avec l'ordinateur ? Assistant › « Mettre à jour ou renouveler »."
+                content.body = "1 minute, tes réglages sont gardés. Ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis \(RenewHelp.renewPath). Installée avec l'ordinateur ? Assistant › « Mettre à jour ou renouveler »."
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fireDate.timeIntervalSinceNow, repeats: false)
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))

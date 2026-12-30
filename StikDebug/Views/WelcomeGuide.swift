@@ -31,13 +31,13 @@ private let welcomePages: [WelcomePage] = [
         id: 2,
         systemImage: "arrow.uturn.backward.circle.fill",
         title: "Reviens à ta vraie position",
-        text: "Quand tu veux, touche « Retour à ma vraie position »."
+        text: "Quand tu veux, touche « Vraie position »."
     ),
     WelcomePage(
         id: 3,
         systemImage: "signature",
         title: "1 minute par semaine",
-        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant. Installée sur l'iPhone : a-Shell mini › siboot › My apps › Refresh. Avec l'ordinateur : l'assistant › « Mettre à jour ou renouveler ». Ton abonnement n'est pas concerné."
+        text: "ChangeTaLoc n'est pas sur l'App Store : Apple l'autorise sur ton iPhone avec une signature valable 7 jours. L'app te prévient avant. Installée sur l'iPhone : a-Shell mini › siboot › \(RenewHelp.renewPath). Avec l'ordinateur : l'assistant › « Mettre à jour ou renouveler ». Ton abonnement n'est pas concerné."
     ),
 ]
 

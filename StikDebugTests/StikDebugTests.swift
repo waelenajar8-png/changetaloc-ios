@@ -79,6 +79,15 @@ struct StikDebugTests {
         #expect(!message.contains("elle reste"))
     }
 
+    // Les boutons de siboot sont écrits dans la langue de l'iPhone : jamais les deux langues mélangées.
+    @Test func renewHelpNamesSibootButtonsInOneLanguage() {
+        let french = RenewHelp.sibootInFrench
+        #expect(RenewHelp.iphone.contains(french ? "Mes apps" : "My apps"))
+        #expect(RenewHelp.iphone.contains(french ? "Renouveler" : "Refresh"))
+        #expect(RenewHelp.updateIphone.contains(french ? "IPA personnalisé" : "Custom .ipa"))
+        #expect(!RenewHelp.iphone.contains(french ? "My apps" : "Mes apps"))
+    }
+
     @Test func pairingRejectionIsReadFromTheNativeErrorText() {
         #expect(ConnectionDiagnostics.pairingRejected(in: "RemotePairing(PairVerifyFailed)"))
         #expect(ConnectionDiagnostics.pairingRejected(in: "lockdown error: InvalidHostID"))
