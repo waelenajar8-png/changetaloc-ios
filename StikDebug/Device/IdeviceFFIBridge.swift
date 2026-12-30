@@ -830,6 +830,29 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
         }
     }
 
+    let connectCode = connectLocationSimulation(deviceIP, pairingFile)
+    guard connectCode == LocationSimulationStatus.ok else { return connectCode }
+
+    let locationSetError = location_simulation_set(
+        LocationSimulationState.locationSimulation,
+        latitude,
+        longitude
+    )
+    if let locationSetError {
+        idevice_error_free(locationSetError)
+        LocationSimulationState.cleanup()
+        return LocationSimulationStatus.locationSet
+    }
+
+    let conditions = deviceIP == DeviceConnectionContext.defaultTargetIPAddress ? ConnectionDiagnostics.networkConditions() : nil
+    let notice = ConnectionDiagnostics.connectedNotice(targetIP: deviceIP, conditions: conditions)
+    NotificationCenter.default.post(name: .locationTunnelConnected, object: notice)
+    return LocationSimulationStatus.ok
+}
+
+/// Ouvre la connexion de position avec l'iPhone (tunnel, service, canal de position). Renvoie 0 quand elle est prête,
+/// sinon le numéro de l'étape qui a échoué. Sortie de `simulate_location` pour servir aussi à « Vraie position ».
+private func connectLocationSimulation(_ deviceIP: String, _ pairingFile: String) -> Int32 {
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_port = in_port_t(RemotePairingPortResolver.resolve(targetIPAddress: deviceIP)).bigEndian
@@ -895,22 +918,18 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     }
 
     LocationSimulationState.remoteServer = nil
-
-    let locationSetError = location_simulation_set(
-        LocationSimulationState.locationSimulation,
-        latitude,
-        longitude
-    )
-    if let locationSetError {
-        idevice_error_free(locationSetError)
-        LocationSimulationState.cleanup()
-        return LocationSimulationStatus.locationSet
-    }
-
-    let conditions = deviceIP == DeviceConnectionContext.defaultTargetIPAddress ? ConnectionDiagnostics.networkConditions() : nil
-    let notice = ConnectionDiagnostics.connectedNotice(targetIP: deviceIP, conditions: conditions)
-    NotificationCenter.default.post(name: .locationTunnelConnected, object: notice)
     return LocationSimulationStatus.ok
+}
+
+/// « Vraie position » depuis la carte. Si la connexion gardée a été perdue (tout échec la jette), on la refait d'abord.
+/// Avant la relecture du 30 déc. 2026 : après un premier échec (WireGuard coupé, par exemple), tous les essais suivants
+/// rendaient l'erreur 12 sans rien tenter, alors que le message demande de rallumer WireGuard puis de retoucher le bouton.
+func clear_simulated_location(_ deviceIP: String, _ pairingFile: String) -> Int32 {
+    if LocationSimulationState.locationSimulation == nil {
+        let connectCode = connectLocationSimulation(deviceIP, pairingFile)
+        guard connectCode == LocationSimulationStatus.ok else { return connectCode }
+    }
+    return clear_simulated_location()
 }
 
 func clear_simulated_location() -> Int32 {
