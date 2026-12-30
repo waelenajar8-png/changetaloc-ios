@@ -98,7 +98,10 @@ private struct LoginView: View {
     @State private var password = ""
     @State private var code = ""
     /// Par défaut : connexion par code reçu par e-mail (pas de mot de passe à créer). Le mot de passe reste possible.
-    @State private var withPassword = true
+    /// La valeur était restée à « mot de passe » depuis le 20 nov. 2026, alors que le guide du site, ses images et ses mails
+    /// disent tous « écris ton e-mail, puis touche Recevoir mon code » : ce bouton n'apparaissait qu'après un petit lien.
+    /// Le code marche pour tous les comptes (Google, mot de passe, achat direct).
+    @State private var withPassword = false
     @State private var codeSent = false
     @State private var errorMessage: String?
     @State private var infoMessage: String?
