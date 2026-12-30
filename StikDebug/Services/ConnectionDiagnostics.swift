@@ -139,11 +139,18 @@ enum ConnectionDiagnostics {
         if error.userInfo["ConnectionStage"] as? String == Stage.pairingFile.rawValue { return .pairingFile }
         if error.userInfo["ConnectionStage"] as? String == Stage.targetAddress.rawValue { return .invalidAddress }
         let detail = error.localizedDescription.lowercased()
-        if detail.contains("invalidhostid") || detail.contains("invalid host id") || detail.contains("pairverifyfailed") { return .pairingRejected }
+        if pairingRejected(in: detail) { return .pairingRejected }
         if detail.contains("devicelocked") || detail.contains("device locked") || detail.contains("passwordprotected") { return .deviceLocked }
         if detail.contains("developermodenotenabled") || detail.contains("developer mode is not enabled") { return .developerMode }
         if detail.contains("servicenotfound") || detail.contains("service not found") || detail.contains("imagenotmounted") || detail.contains("image not mounted") { return .developerService }
         return nil
+    }
+
+    /// Texte d'erreur qui veut dire « l'iPhone refuse la liaison » (jumelage à refaire). Sert au bandeau de la carte
+    /// et au message d'une téléportation ratée (erreur 4).
+    static func pairingRejected(in text: String) -> Bool {
+        let detail = text.lowercased()
+        return detail.contains("invalidhostid") || detail.contains("invalid host id") || detail.contains("pairverifyfailed")
     }
 
     static func assessment(isLocal: Bool, cellular: Bool, hasVPN: Bool?, loopback: Bool?, reachable: Bool?, networkUnavailable: Bool = false) -> ConnectionDiagnosis {
@@ -273,7 +280,8 @@ enum ConnectionDiagnostics {
 
 /// Message affiché quand un changement de position échoue : ce qui se passe et quoi faire, selon le numéro d'erreur.
 /// Les numéros sont ceux de `LocationSimulationStatus` (IdeviceFFIBridge.swift) : 2 = fichier de jumelage illisible,
-/// 3 = iPhone injoignable par le VPN, 9 et 10 = service de position pas encore prêt, 11 = position refusée.
+/// 3 = iPhone injoignable par le VPN, 4 = liaison refusée par l'iPhone, 9 et 10 = service de position pas encore prêt,
+/// 11 = position refusée.
 /// Avant (audit du 24 déc. 2026) : le même message pour toutes les erreurs, « vérifie que le VPN est activé ».
 enum LocationFailureMessage {
     static func text(code: Int32) -> String {
@@ -282,6 +290,8 @@ enum LocationFailureMessage {
             return "ChangeTaLoc ne retrouve pas la liaison avec ton iPhone (erreur 2). En iOS 27 : Réglages › « Associer cet iPhone ». Sinon : rebranche l'iPhone à l'ordinateur et relance l'assistant ChangeTaLoc."
         case 3:
             return "ChangeTaLoc n'arrive pas à joindre ton iPhone (erreur 3). 1) Reste en Wi-Fi, pas en 4G. 2) Dans WireGuard, éteins puis rallume « ChangeTaLoc ». 3) Ferme a-Shell mini s'il est ouvert. Puis réessaie."
+        case 4:
+            return "Ton iPhone refuse la liaison avec ChangeTaLoc (erreur 4) : elle est à refaire. En iOS 27 : Réglages › « Associer cet iPhone ». Sinon : rebranche l'iPhone à l'ordinateur et relance l'assistant ChangeTaLoc."
         case 9, 10:
             return "La connexion à ton iPhone n'est pas encore prête (erreur \(code)). Reste en Wi-Fi, déverrouille l'iPhone, attends 30 secondes, puis réessaie. Si ça continue : Réglages › « Réparer la connexion »."
         case 11:

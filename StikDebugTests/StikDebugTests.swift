@@ -66,6 +66,17 @@ struct StikDebugTests {
         #expect(LocationFailureMessage.text(code: 11).contains("erreur 11"))
         #expect(LocationFailureMessage.text(code: 42).contains("erreur 42"))
         #expect(LocationFailureMessage.text(code: 3) != LocationFailureMessage.text(code: 9))
+        // Erreur 4 : l'iPhone refuse la liaison. Le conseil est de la refaire, pas d'éteindre puis rallumer WireGuard.
+        #expect(LocationFailureMessage.text(code: 4).contains("erreur 4"))
+        #expect(LocationFailureMessage.text(code: 4).contains("Associer cet iPhone"))
+        #expect(!LocationFailureMessage.text(code: 4).contains("WireGuard"))
+    }
+
+    @Test func pairingRejectionIsReadFromTheNativeErrorText() {
+        #expect(ConnectionDiagnostics.pairingRejected(in: "RemotePairing(PairVerifyFailed)"))
+        #expect(ConnectionDiagnostics.pairingRejected(in: "lockdown error: InvalidHostID"))
+        #expect(!ConnectionDiagnostics.pairingRejected(in: "Connection timed out"))
+        #expect(!ConnectionDiagnostics.pairingRejected(in: ""))
     }
 
     @Test func genericConnectionErrorsDoNotImplyInvalidPairing() {

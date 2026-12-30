@@ -784,6 +784,9 @@ private enum LocationSimulationStatus {
     static let invalidIP: Int32 = 1
     static let pairingRead: Int32 = 2
     static let providerCreate: Int32 = 3
+    /// L'iPhone refuse la liaison (jumelage à refaire). Avant la relecture du 30 déc. 2026, ce cas sortait en erreur 3,
+    /// avec le conseil « éteins puis rallume WireGuard », qui n'y change rien.
+    static let pairingRejected: Int32 = 4
     static let remoteServer: Int32 = 9
     static let locationSimulation: Int32 = 10
     static let locationSet: Int32 = 11
@@ -891,9 +894,12 @@ private func connectLocationSimulation(_ deviceIP: String, _ pairingFile: String
     }
 
     if let providerError {
+        // Le détail dit si c'est la liaison qui est refusée (iPhone restauré, ordinateurs de confiance effacés) :
+        // le bon geste est alors « Associer cet iPhone », pas « éteins puis rallume WireGuard ».
+        let detail = IdeviceBridge.string(from: providerError.pointee.message) ?? ""
         idevice_error_free(providerError)
         LocationSimulationState.cleanup()
-        return LocationSimulationStatus.providerCreate
+        return ConnectionDiagnostics.pairingRejected(in: detail) ? LocationSimulationStatus.pairingRejected : LocationSimulationStatus.providerCreate
     }
 
     let remoteServerError = remote_server_connect_rsd(
