@@ -85,7 +85,7 @@ struct ConnectionDiagnosis: Equatable {
             if !FirstConnection.done {
                 return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse le VPN ChangeTaLoc activé dans WireGuard et touche Réessayer.")
             }
-            return String(localized: "En 4G ou 5G, la connexion ne passe pas : connecte l'iPhone à un Wi-Fi, laisse « ChangeTaLoc » activé dans WireGuard et touche Réessayer. Une fois ta position changée, elle reste, même en 4G ou 5G.")
+            return String(localized: "En 4G ou 5G, la connexion ne passe pas : connecte l'iPhone à un Wi-Fi, laisse « ChangeTaLoc » activé dans WireGuard et touche Réessayer.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:

@@ -72,6 +72,13 @@ struct StikDebugTests {
         #expect(!LocationFailureMessage.text(code: 4).contains("WireGuard"))
     }
 
+    // « Une fois ta position changée, elle reste, même en 4G ou 5G » : jamais vérifié sur un vrai iPhone, donc pas écrit.
+    @Test func cellularAdviceMakesNoUnverifiedPromise() {
+        let message = ConnectionDiagnosis(problem: .cellular, isLocal: true).message
+        #expect(message.contains("Wi-Fi"))
+        #expect(!message.contains("elle reste"))
+    }
+
     @Test func pairingRejectionIsReadFromTheNativeErrorText() {
         #expect(ConnectionDiagnostics.pairingRejected(in: "RemotePairing(PairVerifyFailed)"))
         #expect(ConnectionDiagnostics.pairingRejected(in: "lockdown error: InvalidHostID"))
