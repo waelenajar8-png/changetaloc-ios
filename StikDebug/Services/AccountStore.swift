@@ -87,7 +87,7 @@ final class AccountStore: ObservableObject {
         email = session?.email
         if session == nil {
             state = .signedOut
-        } else if let decision = loadDecision(), decision.access, Date().timeIntervalSince(decision.date) < offlineGrace {
+        } else if let decision = loadDecision(), decision.access, isFresh(decision) {
             // On rouvre l'app sans attendre le réseau ; la vérification suit juste après.
             status = decision.status
             trialSecondsLeft = decision.trialSecondsLeft
@@ -321,7 +321,7 @@ final class AccountStore: ObservableObject {
 
     private func handleUnreachable() {
         if case .blocked(let reason) = state, reason != .offline { return }
-        if let decision = loadDecision(), decision.access, Date().timeIntervalSince(decision.date) < offlineGrace {
+        if let decision = loadDecision(), decision.access, isFresh(decision) {
             if status == "trialing", (trialSecondsLeft ?? 0) <= 0 {
                 block(.trialEnded)
             } else {
@@ -330,6 +330,14 @@ final class AccountStore: ObservableObject {
         } else {
             block(.offline)
         }
+    }
+
+    /// La réponse gardée vaut-elle encore ? Moins de 48 h, et pas datée « dans le futur ».
+    /// Avant la relecture du 30 déc. 2026, seul « moins de 48 h » était testé : en reculant la date de l'iPhone, un ancien
+    /// abonné coupé du site gardait l'app ouverte sans limite. 5 minutes de marge pour une horloge remise à l'heure.
+    private func isFresh(_ decision: Decision) -> Bool {
+        let age = Date().timeIntervalSince(decision.date)
+        return age > -300 && age < offlineGrace
     }
 
     private func block(_ reason: BlockReason) {
