@@ -63,15 +63,15 @@ enum AppExpiry {
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let reminders: [(String, TimeInterval, String)] = [
-                (ids[0], 24 * 3600, "Ta signature Apple expire demain"),
-                (ids[1], 2 * 3600, "Ta signature Apple expire dans 2 h"),
+                (ids[0], 24 * 3600, "Ton app se coupe demain"),
+                (ids[1], 2 * 3600, "Ton app se coupe dans 2 h"),
             ]
             for (id, before, title) in reminders {
                 let fireDate = expirationDate.addingTimeInterval(-before)
                 guard fireDate > Date() else { continue }
                 let content = UNMutableNotificationContent()
                 content.title = title
-                content.body = "1 minute, tes réglages sont gardés. Ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis \(RenewHelp.renewPath). Installée avec l'ordinateur ? Assistant › « Mettre à jour ou renouveler »."
+                content.body = "Relance-la en 1 minute, changetaloc.com/renouveler te montre quoi toucher. Ferme ChangeTaLoc, ouvre a-Shell mini, tape siboot, puis \(RenewHelp.renewPath). Installée avec l'ordinateur ? Assistant › « Mettre à jour ou renouveler »."
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: fireDate.timeIntervalSinceNow, repeats: false)
                 center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
@@ -87,9 +87,9 @@ struct ExpiryBadge: View {
 
     private var title: String {
         switch AppExpiry.daysLeft() ?? 0 {
-        case 0: return "Signature Apple à renouveler aujourd'hui"
-        case 1: return "Signature Apple à renouveler d'ici demain"
-        default: return "Signature Apple à renouveler d'ici 2 jours"
+        case 0: return "App à relancer aujourd'hui"
+        case 1: return "App à relancer d'ici demain"
+        default: return "App à relancer d'ici 2 jours"
         }
     }
 
