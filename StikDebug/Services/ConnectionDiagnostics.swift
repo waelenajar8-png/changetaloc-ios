@@ -70,7 +70,7 @@ struct ConnectionDiagnosis: Equatable {
         switch problem {
         case .pairingFile, .pairingRejected:
             if #available(iOS 27.0, *) {
-                return String(localized: "Touche « Associer cet iPhone » ci-dessous : ça se fait sur l'iPhone, sans ordinateur (Wi-Fi et VPN activés).")
+                return String(localized: "Touche « Associer cet iPhone » : ça se fait sur l'iPhone, sans ordinateur (Wi-Fi et VPN activés).")
             }
             return String(localized: "Rebranche ton iPhone à l'ordinateur et relance l'assistant ChangeTaLoc pour refaire la liaison.")
         case .invalidAddress:
@@ -85,7 +85,7 @@ struct ConnectionDiagnosis: Equatable {
             if !FirstConnection.done {
                 return String(localized: "La première connexion doit se faire en Wi-Fi : connecte l'iPhone à un Wi-Fi, laisse le VPN ChangeTaLoc activé dans WireGuard et touche Réessayer.")
             }
-            return String(localized: "En 4G/5G, la connexion peut ne pas passer : connecte-toi à un Wi-Fi le temps de la connexion, laisse le VPN activé et touche Réessayer. Avec LocalDevVPN (ancienne app), tu peux aussi activer le mode avion, toucher Réessayer, puis le désactiver.")
+            return String(localized: "En 4G ou 5G, la connexion ne passe pas : connecte l'iPhone à un Wi-Fi, laisse « ChangeTaLoc » activé dans WireGuard et touche Réessayer.")
         case .networkUnavailable:
             return String(localized: "Désactive le mode avion (glisse depuis le coin en haut à droite), puis reviens ici.")
         case .noVPN:
@@ -139,11 +139,18 @@ enum ConnectionDiagnostics {
         if error.userInfo["ConnectionStage"] as? String == Stage.pairingFile.rawValue { return .pairingFile }
         if error.userInfo["ConnectionStage"] as? String == Stage.targetAddress.rawValue { return .invalidAddress }
         let detail = error.localizedDescription.lowercased()
-        if detail.contains("invalidhostid") || detail.contains("invalid host id") || detail.contains("pairverifyfailed") { return .pairingRejected }
+        if pairingRejected(in: detail) { return .pairingRejected }
         if detail.contains("devicelocked") || detail.contains("device locked") || detail.contains("passwordprotected") { return .deviceLocked }
         if detail.contains("developermodenotenabled") || detail.contains("developer mode is not enabled") { return .developerMode }
         if detail.contains("servicenotfound") || detail.contains("service not found") || detail.contains("imagenotmounted") || detail.contains("image not mounted") { return .developerService }
         return nil
+    }
+
+    /// Texte d'erreur qui veut dire « l'iPhone refuse la liaison » (jumelage à refaire). Sert au bandeau de la carte
+    /// et au message d'une téléportation ratée (erreur 4).
+    static func pairingRejected(in text: String) -> Bool {
+        let detail = text.lowercased()
+        return detail.contains("invalidhostid") || detail.contains("invalid host id") || detail.contains("pairverifyfailed")
     }
 
     static func assessment(isLocal: Bool, cellular: Bool, hasVPN: Bool?, loopback: Bool?, reachable: Bool?, networkUnavailable: Bool = false) -> ConnectionDiagnosis {
@@ -152,8 +159,12 @@ enum ConnectionDiagnostics {
             problem = .unknown
         } else if !isLocal {
             problem = reachable == false ? .serviceUnreachable : .unknown
-        } else if hasVPN == false || (hasVPN == true && loopback == false) {
-            problem = networkUnavailable ? .networkUnavailable : (hasVPN == false ? .noVPN : .vpnUnresponsive)
+        } else if hasVPN == false {
+            problem = networkUnavailable ? .networkUnavailable : .noVPN
+        } else if hasVPN == true && loopback == false {
+            // VPN allumé mais qui ne répond pas. En 4G/5G sans Wi-Fi, c'est le cas normal depuis WireGuard (constat du
+            // 12 déc. 2026) : le bon conseil est « passe en Wi-Fi », pas « ferme a-Shell et rallume le VPN ».
+            problem = networkUnavailable ? .networkUnavailable : (cellular ? .cellular : .vpnUnresponsive)
         } else if cellular {
             problem = .cellular
         } else if loopback == true && reachable == false {
@@ -167,7 +178,7 @@ enum ConnectionDiagnostics {
     static func connectedNotice(targetIP: String, conditions: NetworkConditions?) -> String? {
         guard targetIP == DeviceConnectionContext.defaultTargetIPAddress,
               let conditions, !conditions.wifi, !conditions.cellular else { return nil }
-        return String(localized: "Connected over Airplane Mode. You can now disable Airplane Mode if you wish, StikDebug will remain connected.")
+        return String(localized: "Connecté en mode avion. Tu peux maintenant désactiver le mode avion : ChangeTaLoc reste connecté.")
     }
 
     static func networkConditions() -> NetworkConditions? {
@@ -264,5 +275,29 @@ enum ConnectionDiagnostics {
         _ = completion.wait(timeout: .now() + 1.5)
         connection.cancel()
         return queue.sync { reachable }
+    }
+}
+
+/// Message affiché quand un changement de position échoue : ce qui se passe et quoi faire, selon le numéro d'erreur.
+/// Les numéros sont ceux de `LocationSimulationStatus` (IdeviceFFIBridge.swift) : 2 = fichier de jumelage illisible,
+/// 3 = iPhone injoignable par le VPN, 4 = liaison refusée par l'iPhone, 9 et 10 = service de position pas encore prêt,
+/// 11 = position refusée.
+/// Avant (audit du 24 déc. 2026) : le même message pour toutes les erreurs, « vérifie que le VPN est activé ».
+enum LocationFailureMessage {
+    static func text(code: Int32) -> String {
+        switch code {
+        case 2:
+            return "ChangeTaLoc ne retrouve pas la liaison avec ton iPhone (erreur 2). En iOS 27 : Réglages › « Associer cet iPhone ». Sinon : rebranche l'iPhone à l'ordinateur et relance l'assistant ChangeTaLoc."
+        case 3:
+            return "ChangeTaLoc n'arrive pas à joindre ton iPhone (erreur 3). 1) Reste en Wi-Fi, pas en 4G. 2) Dans WireGuard, éteins puis rallume « ChangeTaLoc ». 3) Ferme a-Shell mini s'il est ouvert. Puis réessaie."
+        case 4:
+            return "Ton iPhone refuse la liaison avec ChangeTaLoc (erreur 4) : elle est à refaire. En iOS 27 : Réglages › « Associer cet iPhone ». Sinon : rebranche l'iPhone à l'ordinateur et relance l'assistant ChangeTaLoc."
+        case 9, 10:
+            return "La connexion à ton iPhone n'est pas encore prête (erreur \(code)). Reste en Wi-Fi, déverrouille l'iPhone, attends 30 secondes, puis réessaie. Si ça continue : Réglages › « Réparer la connexion »."
+        case 11:
+            return "La position n'a pas pu être envoyée (erreur 11). Réessaie. Si ça continue, redémarre l'iPhone."
+        default:
+            return "Impossible de changer la position (erreur \(code)). Vérifie que « ChangeTaLoc » est activé dans WireGuard, puis utilise « Réparer la connexion » dans Réglages."
+        }
     }
 }

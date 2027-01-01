@@ -39,10 +39,10 @@ struct WireGuardSetupView: View {
                     Button {
                         openLocalDevVPN()
                     } label: {
-                        Label("Ouvrir LocalDevVPN", systemImage: "network")
+                        Label("Ouvrir LocalDevVPN (si tu l'as encore)", systemImage: "network")
                     }
                 } footer: {
-                    Text("Tu as déjà LocalDevVPN ? Il marche toujours, tu n'as rien à changer.")
+                    Text("Tu avais LocalDevVPN (ancienne app) ? Tant qu'elle marche chez toi, tu peux la garder. Elle n'est plus sur l'App Store : au moindre souci, passe à WireGuard avec les 3 étapes ci-dessus.")
                 }
             }
             .navigationTitle("Activer le VPN")

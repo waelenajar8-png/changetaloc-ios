@@ -67,7 +67,9 @@ struct DeviceConnectionStatusView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 diagnosisSummary
-                if !isWorking, diagnosis?.canConnectVPN == true {
+                // Cause encore inconnue : le texte dit de vérifier le VPN, donc le bouton d'aide WireGuard est là aussi
+                // (avant, il n'apparaissait qu'une fois la cause « VPN » trouvée).
+                if !isWorking, diagnosis?.canConnectVPN == true || (diagnosis == nil && !tunnel.isConnected) {
                     Button { showWireGuardSetup = true } label: {
                         Text("Activer le VPN (WireGuard)")
                             .font(.subheadline)
@@ -102,7 +104,7 @@ struct DeviceConnectionStatusView: View {
                 Button {
                     let diagnostics = connectionDiagnosticDetails().components(separatedBy: "\n").joined(separator: ", ")
                     let detected = diagnosis?.detectedSummary.map { "Detected: \($0)\n" } ?? ""
-                    UIPasteboard.general.string = "StikDebug error:\n\(detail)\n\(detected)v\(diagnostics)"
+                    UIPasteboard.general.string = "Erreur ChangeTaLoc :\n\(detail)\n\(detected)v\(diagnostics)"
                     didCopy = true
                 } label: {
                     Image(systemName: didCopy ? "checkmark" : "doc.on.doc")

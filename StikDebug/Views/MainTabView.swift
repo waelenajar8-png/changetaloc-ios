@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 14
+    static let current = 15
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -299,7 +299,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Lien invalide",
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Ce lien n'est pas valide.",
                 showOk: true
             )
             return
@@ -330,7 +330,7 @@ struct MainTabView: View {
         guard let coordinate = coordinate(from: url) else {
             showAlert(
                 title: "Lien invalide",
-                message: "Use stikdebug://simulate-location?lat=37.3349&lon=-122.0090",
+                message: "Ce lien n'est pas valide.",
                 showOk: true
             )
             return
@@ -387,7 +387,7 @@ struct MainTabView: View {
                 } else {
                     showAlert(
                         title: "Changement impossible",
-                        message: "Impossible de changer la position (erreur \(code)). Vérifie que le VPN ChangeTaLoc est activé dans WireGuard.",
+                        message: LocationFailureMessage.text(code: code),
                         showOk: true
                     )
                 }

@@ -50,9 +50,51 @@ struct StikDebugTests {
     @Test func diagnosticsDistinguishVPNAndServiceFailures() {
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: false, loopback: false, reachable: false).problem == .noVPN)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: true, loopback: false, reachable: false).problem == .vpnUnresponsive)
-        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: true, loopback: false, reachable: false).problem == .vpnUnresponsive)
+        // En 4G/5G sans Wi-Fi, un VPN qui ne répond pas donne le conseil « Wi-Fi » (la 4G ne passe pas avec WireGuard).
+        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: true, loopback: false, reachable: false).problem == .cellular)
+        #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: true, hasVPN: false, loopback: false, reachable: false).problem == .noVPN)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: true, loopback: true, reachable: false).problem == .serviceUnreachable)
         #expect(ConnectionDiagnostics.assessment(isLocal: true, cellular: false, hasVPN: nil, loopback: nil, reachable: nil).problem == .unknown)
+    }
+
+    // Chaque numéro d'erreur de téléportation a son message : il cite le numéro (pour le support) et dit quoi faire.
+    @Test func locationFailureMessagesNameTheErrorAndTheFix() {
+        #expect(LocationFailureMessage.text(code: 2).contains("Associer cet iPhone"))
+        #expect(LocationFailureMessage.text(code: 3).contains("WireGuard"))
+        #expect(LocationFailureMessage.text(code: 9).contains("erreur 9"))
+        #expect(LocationFailureMessage.text(code: 10).contains("erreur 10"))
+        #expect(LocationFailureMessage.text(code: 11).contains("erreur 11"))
+        #expect(LocationFailureMessage.text(code: 42).contains("erreur 42"))
+        #expect(LocationFailureMessage.text(code: 3) != LocationFailureMessage.text(code: 9))
+        // Erreur 4 : l'iPhone refuse la liaison. Le conseil est de la refaire, pas d'éteindre puis rallumer WireGuard.
+        #expect(LocationFailureMessage.text(code: 4).contains("erreur 4"))
+        #expect(LocationFailureMessage.text(code: 4).contains("Associer cet iPhone"))
+        #expect(!LocationFailureMessage.text(code: 4).contains("WireGuard"))
+    }
+
+    // « Une fois ta position changée, elle reste, même en 4G ou 5G » : jamais vérifié sur un vrai iPhone, donc pas écrit.
+    @Test func cellularAdviceMakesNoUnverifiedPromise() {
+        let message = ConnectionDiagnosis(problem: .cellular, isLocal: true).message
+        #expect(message.contains("Wi-Fi"))
+        #expect(!message.contains("elle reste"))
+    }
+
+    // iPhone en français : les mots français, puis les mots anglais (un siboot d'avant le 27 déc. 2026 est resté en anglais).
+    // iPhone dans une autre langue : jamais de mots français.
+    @Test func renewHelpNamesSibootButtons() {
+        let french = RenewHelp.sibootInFrench
+        #expect(RenewHelp.iphone.contains(french ? "Mes apps" : "My apps"))
+        #expect(RenewHelp.iphone.contains(french ? "Renouveler" : "Refresh"))
+        #expect(RenewHelp.updateIphone.contains(french ? "IPA personnalisé" : "Custom .ipa"))
+        #expect(RenewHelp.iphone.contains("My apps"))
+        #expect(french || !RenewHelp.iphone.contains("Mes apps"))
+    }
+
+    @Test func pairingRejectionIsReadFromTheNativeErrorText() {
+        #expect(ConnectionDiagnostics.pairingRejected(in: "RemotePairing(PairVerifyFailed)"))
+        #expect(ConnectionDiagnostics.pairingRejected(in: "lockdown error: InvalidHostID"))
+        #expect(!ConnectionDiagnostics.pairingRejected(in: "Connection timed out"))
+        #expect(!ConnectionDiagnostics.pairingRejected(in: ""))
     }
 
     @Test func genericConnectionErrorsDoNotImplyInvalidPairing() {
@@ -170,4 +212,30 @@ struct StikDebugTests {
         #expect(ProcessInfo.processInfo.deviceVersion(from: "Mac14,2") == nil)
     }
 
+
+    // Date de coupure : « Renouveler » dans siboot pose une nouvelle autorisation sans toucher au fichier embarqué.
+    @Test func expiryKeepsTheLatestValidDate() {
+        let launch = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        #expect(AppExpiry.best(embedded: launch + day, installed: launch + 5 * day, launchedAt: launch) == launch + 5 * day)
+        #expect(AppExpiry.best(embedded: launch + 7 * day, installed: launch - day, launchedAt: launch) == launch + 7 * day)
+        #expect(AppExpiry.best(embedded: launch - day, installed: nil, launchedAt: launch) == nil)
+        #expect(AppExpiry.best(embedded: nil, installed: nil, launchedAt: launch) == nil)
+    }
+
+    @Test func expiryReadsOnlyThisAppsProfile() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func signature(_ id: String, _ cert: String, _ days: Double) throws -> AppExpiry.Signature {
+            try #require(AppExpiry.Signature(plist: [
+                "Entitlements": ["application-identifier": id],
+                "DeveloperCertificates": [Data(cert.utf8)],
+                "ExpirationDate": now + days * 86_400,
+            ]))
+        }
+        let app = try signature("TEAM.changetaloc", "A", 1)
+        let others = [try signature("TEAM.changetaloc", "A", 5), try signature("TEAM.changetaloc", "B", 7), try signature("TEAM.autre", "A", 9)]
+        #expect(AppExpiry.latest(for: app, in: others) == now + 5 * 86_400)
+        #expect(AppExpiry.latest(for: app, in: []) == nil)
+        #expect(AppExpiry.Signature(plist: ["ExpirationDate": now]) == nil)
+    }
 }

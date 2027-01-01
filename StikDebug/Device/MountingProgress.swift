@@ -97,8 +97,12 @@ final class MountingProgress: ObservableObject {
                 self.checkforMounted()
             } else if let mountError {
                 LogManager.shared.addErrorLog("Failed to mount DDI: \(mountError)")
-                // La préparation demande Internet (signature Apple) : en mode avion, elle échoue.
-                let advice = "Cette étape a besoin d'Internet : connecte l'iPhone à un Wi-Fi (sans mode avion), laisse le VPN activé dans WireGuard, puis touche Réessayer."
+                // Quand le détail nomme la panne (mode développeur éteint, iPhone verrouillé, liaison refusée), on donne le conseil
+                // de CETTE panne. Sinon : la préparation demande Internet (signature Apple), elle échoue en mode avion.
+                // Avant la relecture du 30 déc. 2026 : « a besoin d'Internet » pour toutes les pannes, le vrai motif restait en anglais.
+                let known = ConnectionDiagnostics.knownProblem(NSError(domain: "StikDebug", code: -1, userInfo: [NSLocalizedDescriptionKey: mountError]))
+                let advice = known.map { ConnectionDiagnosis(problem: $0, isLocal: true).message }
+                    ?? "Cette étape a besoin d'Internet : connecte l'iPhone à un Wi-Fi (sans mode avion), laisse le VPN activé dans WireGuard, puis touche Réessayer."
                 showAlert(title: "Préparation de l'iPhone impossible", message: advice + "\n\nDétail : " + mountError, showOk: true, showTryAgain: true) { shouldTryAgain in
                     if shouldTryAgain {
                         self.pubMount()

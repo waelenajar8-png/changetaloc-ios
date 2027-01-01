@@ -87,7 +87,7 @@ final class AccountStore: ObservableObject {
         email = session?.email
         if session == nil {
             state = .signedOut
-        } else if let decision = loadDecision(), decision.access, Date().timeIntervalSince(decision.date) < offlineGrace {
+        } else if let decision = loadDecision(), decision.access, isFresh(decision) {
             // On rouvre l'app sans attendre le réseau ; la vérification suit juste après.
             status = decision.status
             trialSecondsLeft = decision.trialSecondsLeft
@@ -272,7 +272,10 @@ final class AccountStore: ObservableObject {
         guard let token = await validAccessToken() else { return }
         let sending = min(pendingSeconds, maxSecondsPerCall)
         do {
-            let json = try await post(path: "/api/app/access", body: ["seconds": sending, "iphone": Self.iphoneID()], token: token)
+            var body: [String: Any] = ["seconds": sending, "iphone": Self.iphoneID()]
+            // La vraie date de coupure (7 jours) : le site prévient au bon moment au lieu de la calculer.
+            if let expires = AppExpiry.expirationDate { body["expires"] = ISO8601DateFormatter().string(from: expires) }
+            let json = try await post(path: "/api/app/access", body: body, token: token)
             await MainActor.run {
                 self.pendingSeconds = max(self.pendingSeconds - sending, 0)
                 self.apply(json)
@@ -321,7 +324,7 @@ final class AccountStore: ObservableObject {
 
     private func handleUnreachable() {
         if case .blocked(let reason) = state, reason != .offline { return }
-        if let decision = loadDecision(), decision.access, Date().timeIntervalSince(decision.date) < offlineGrace {
+        if let decision = loadDecision(), decision.access, isFresh(decision) {
             if status == "trialing", (trialSecondsLeft ?? 0) <= 0 {
                 block(.trialEnded)
             } else {
@@ -330,6 +333,14 @@ final class AccountStore: ObservableObject {
         } else {
             block(.offline)
         }
+    }
+
+    /// La réponse gardée vaut-elle encore ? Moins de 48 h, et pas datée « dans le futur ».
+    /// Avant la relecture du 30 déc. 2026, seul « moins de 48 h » était testé : en reculant la date de l'iPhone, un ancien
+    /// abonné coupé du site gardait l'app ouverte sans limite. 5 minutes de marge pour une horloge remise à l'heure.
+    private func isFresh(_ decision: Decision) -> Bool {
+        let age = Date().timeIntervalSince(decision.date)
+        return age > -300 && age < offlineGrace
     }
 
     private func block(_ reason: BlockReason) {

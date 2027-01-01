@@ -79,7 +79,7 @@ final class DeveloperDiskImageService {
         let totalStages = Double(Self.downloadItems.count + 1)
         var completedStages = 0.0
 
-        progressHandler?(0.0, String(localized: "Removing existing DDI files..."))
+        progressHandler?(0.0, String(localized: "Suppression des anciens fichiers…"))
         UserDefaults.standard.removeObject(forKey: Self.mountMethodKey)
         try removeObsoleteFiles()
         if !Self.usesCryptexDDI {
@@ -97,7 +97,7 @@ final class DeveloperDiskImageService {
         }
 
         completedStages += 1.0
-        progressHandler?(completedStages / totalStages, String(localized: "Starting downloads..."))
+        progressHandler?(completedStages / totalStages, String(localized: "Téléchargement en cours…"))
 
         for item in Self.downloadItems {
             progressHandler?(completedStages / totalStages, String(localized: "Downloading \(item.name)..."))
@@ -109,7 +109,7 @@ final class DeveloperDiskImageService {
 
         UserDefaults.standard.set(Self.mountMethod.rawValue, forKey: Self.mountMethodKey)
 
-        progressHandler?(1.0, String(localized: "DDI download complete."))
+        progressHandler?(1.0, String(localized: "Téléchargement terminé."))
     }
 
     private func removeObsoleteFiles() throws {

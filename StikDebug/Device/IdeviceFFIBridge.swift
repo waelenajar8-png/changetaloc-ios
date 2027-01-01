@@ -393,43 +393,54 @@ extension JITEnableContext {
 
     func fetchAllProfiles() throws -> [Data] {
         try IdeviceBridge.withTunnelHandles(for: self) { adapter, handshake in
-            try IdeviceBridge.withConnectedClient(
-                fallback: "Failed to connect to misagent",
-                missingClientMessage: "Misagent client was not created",
-                domain: "profiles",
-                connect: { misagent_connect_rsd(adapter, handshake, $0) },
-                cleanup: { misagent_client_free($0) }
-            ) { misagentClient in
-                var profilePointers: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
-                var profileLengths: UnsafeMutablePointer<Int>?
-                var profileCount = 0
+            try self.copyProfiles(adapter: adapter, handshake: handshake)
+        }
+    }
 
-                if let ffiError = misagent_copy_all(misagentClient, &profilePointers, &profileLengths, &profileCount) {
-                    throw IdeviceBridge.consumeFFIError(
-                        ffiError,
-                        fallback: "Failed to fetch provisioning profiles",
-                        domain: "profiles"
-                    )
-                }
+    /// Sur une connexion à part : la connexion partagée peut être libérée par une reconnexion pendant la lecture.
+    func fetchProfilesOnFreshTunnel() throws -> [Data] {
+        try withFreshDebugTunnel(hostname: "StikDebug") { adapter, handshake in
+            try self.copyProfiles(adapter: adapter, handshake: handshake)
+        }
+    }
 
-                defer {
-                    if let profilePointers, let profileLengths {
-                        misagent_free_profiles(profilePointers, profileLengths, profileCount)
-                    }
-                }
+    private func copyProfiles(adapter: OpaquePointer, handshake: OpaquePointer) throws -> [Data] {
+        try IdeviceBridge.withConnectedClient(
+            fallback: "Failed to connect to misagent",
+            missingClientMessage: "Misagent client was not created",
+            domain: "profiles",
+            connect: { misagent_connect_rsd(adapter, handshake, $0) },
+            cleanup: { misagent_client_free($0) }
+        ) { misagentClient in
+            var profilePointers: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
+            var profileLengths: UnsafeMutablePointer<Int>?
+            var profileCount = 0
 
-                guard let profilePointers, let profileLengths else { return [] }
-
-                var result: [Data] = []
-                result.reserveCapacity(profileCount)
-
-                for index in 0..<profileCount {
-                    guard let bytes = profilePointers[index] else { continue }
-                    result.append(Data(bytes: bytes, count: profileLengths[index]))
-                }
-
-                return result
+            if let ffiError = misagent_copy_all(misagentClient, &profilePointers, &profileLengths, &profileCount) {
+                throw IdeviceBridge.consumeFFIError(
+                    ffiError,
+                    fallback: "Failed to fetch provisioning profiles",
+                    domain: "profiles"
+                )
             }
+
+            defer {
+                if let profilePointers, let profileLengths {
+                    misagent_free_profiles(profilePointers, profileLengths, profileCount)
+                }
+            }
+
+            guard let profilePointers, let profileLengths else { return [] }
+
+            var result: [Data] = []
+            result.reserveCapacity(profileCount)
+
+            for index in 0..<profileCount {
+                guard let bytes = profilePointers[index] else { continue }
+                result.append(Data(bytes: bytes, count: profileLengths[index]))
+            }
+
+            return result
         }
     }
 
@@ -784,6 +795,9 @@ private enum LocationSimulationStatus {
     static let invalidIP: Int32 = 1
     static let pairingRead: Int32 = 2
     static let providerCreate: Int32 = 3
+    /// L'iPhone refuse la liaison (jumelage à refaire). Avant la relecture du 30 déc. 2026, ce cas sortait en erreur 3,
+    /// avec le conseil « éteins puis rallume WireGuard », qui n'y change rien.
+    static let pairingRejected: Int32 = 4
     static let remoteServer: Int32 = 9
     static let locationSimulation: Int32 = 10
     static let locationSet: Int32 = 11
@@ -830,6 +844,29 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
         }
     }
 
+    let connectCode = connectLocationSimulation(deviceIP, pairingFile)
+    guard connectCode == LocationSimulationStatus.ok else { return connectCode }
+
+    let locationSetError = location_simulation_set(
+        LocationSimulationState.locationSimulation,
+        latitude,
+        longitude
+    )
+    if let locationSetError {
+        idevice_error_free(locationSetError)
+        LocationSimulationState.cleanup()
+        return LocationSimulationStatus.locationSet
+    }
+
+    let conditions = deviceIP == DeviceConnectionContext.defaultTargetIPAddress ? ConnectionDiagnostics.networkConditions() : nil
+    let notice = ConnectionDiagnostics.connectedNotice(targetIP: deviceIP, conditions: conditions)
+    NotificationCenter.default.post(name: .locationTunnelConnected, object: notice)
+    return LocationSimulationStatus.ok
+}
+
+/// Ouvre la connexion de position avec l'iPhone (tunnel, service, canal de position). Renvoie 0 quand elle est prête,
+/// sinon le numéro de l'étape qui a échoué. Sortie de `simulate_location` pour servir aussi à « Vraie position ».
+private func connectLocationSimulation(_ deviceIP: String, _ pairingFile: String) -> Int32 {
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
     address.sin_port = in_port_t(RemotePairingPortResolver.resolve(targetIPAddress: deviceIP)).bigEndian
@@ -868,9 +905,12 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     }
 
     if let providerError {
+        // Le détail dit si c'est la liaison qui est refusée (iPhone restauré, ordinateurs de confiance effacés) :
+        // le bon geste est alors « Associer cet iPhone », pas « éteins puis rallume WireGuard ».
+        let detail = IdeviceBridge.string(from: providerError.pointee.message) ?? ""
         idevice_error_free(providerError)
         LocationSimulationState.cleanup()
-        return LocationSimulationStatus.providerCreate
+        return ConnectionDiagnostics.pairingRejected(in: detail) ? LocationSimulationStatus.pairingRejected : LocationSimulationStatus.providerCreate
     }
 
     let remoteServerError = remote_server_connect_rsd(
@@ -895,22 +935,18 @@ func simulate_location(_ deviceIP: String, _ latitude: Double, _ longitude: Doub
     }
 
     LocationSimulationState.remoteServer = nil
-
-    let locationSetError = location_simulation_set(
-        LocationSimulationState.locationSimulation,
-        latitude,
-        longitude
-    )
-    if let locationSetError {
-        idevice_error_free(locationSetError)
-        LocationSimulationState.cleanup()
-        return LocationSimulationStatus.locationSet
-    }
-
-    let conditions = deviceIP == DeviceConnectionContext.defaultTargetIPAddress ? ConnectionDiagnostics.networkConditions() : nil
-    let notice = ConnectionDiagnostics.connectedNotice(targetIP: deviceIP, conditions: conditions)
-    NotificationCenter.default.post(name: .locationTunnelConnected, object: notice)
     return LocationSimulationStatus.ok
+}
+
+/// « Vraie position » depuis la carte. Si la connexion gardée a été perdue (tout échec la jette), on la refait d'abord.
+/// Avant la relecture du 30 déc. 2026 : après un premier échec (WireGuard coupé, par exemple), tous les essais suivants
+/// rendaient l'erreur 12 sans rien tenter, alors que le message demande de rallumer WireGuard puis de retoucher le bouton.
+func clear_simulated_location(_ deviceIP: String, _ pairingFile: String) -> Int32 {
+    if LocationSimulationState.locationSimulation == nil {
+        let connectCode = connectLocationSimulation(deviceIP, pairingFile)
+        guard connectCode == LocationSimulationStatus.ok else { return connectCode }
+    }
+    return clear_simulated_location()
 }
 
 func clear_simulated_location() -> Int32 {
