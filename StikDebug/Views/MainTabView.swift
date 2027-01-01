@@ -56,7 +56,7 @@ enum AppRelease {
     /// Numéro de cette version de l'app. Pour annoncer une mise à jour aux clients :
     /// augmenter ce numéro de 1, publier l'app, puis mettre le même numéro dans
     /// LATEST_RELEASE sur le site (app/api/app/version). Les anciennes versions affichent alors le bandeau.
-    static let current = 15
+    static let current = 16
 }
 
 /// Demande au site s'il existe une version plus récente de l'app.
@@ -153,7 +153,9 @@ struct MainTabView: View {
             // Barre du bas faite maison (13 déc. 2026) : avec la TabView d'iOS 26/27, les onglets Trajets / Événements /
             // Favoris (simples raccourcis vers les feuilles de la carte) restaient sur un écran noir tant qu'on ne
             // retouchait pas « Carte ». Ici, rien ne change d'écran : ces boutons ouvrent directement la feuille sur la carte.
-            ZStack {
+            // 1er janv. 2027 : un safeAreaInset ici n'atteint pas le contenu des NavigationStack (vu sur iOS 27 : le bas du
+            // panneau de la carte passait derrière la barre). La place est réservée dans chaque pile : CTLTabBar.reservedHeight.
+            ZStack(alignment: .bottom) {
                 // La carte reste chargée (position, feuilles, recherche) même quand Réglages est affiché par-dessus.
                 AppFeature.location.destination
                     .opacity(selection == AppFeature.settings.id ? 0 : 1)
@@ -163,8 +165,6 @@ struct MainTabView: View {
                     AppFeature.settings.destination
                         .background(Color(.systemBackground).ignoresSafeArea())
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !keyboardShown {
                     CTLTabBar(selection: selection, onSelect: select)
                 }
@@ -463,10 +463,13 @@ struct MainTabView_Previews: PreviewProvider {
 }
 
 /// Onglets du bas qui ouvrent une feuille de la carte au lieu d'un écran à part.
-/// Barre du bas : Carte, Trajets, Événements, Favoris, Réglages, flottante comme celle d'iOS.
+/// Barre du bas : Carte, Destinations (favoris compris), Trajets, Événements, Réglages, flottante comme celle d'iOS.
 struct CTLTabBar: View {
     let selection: String
     let onSelect: (String) -> Void
+    /// Place prise par la barre au-dessus du bord bas : 50 de bouton + 2 × 4 + 2.
+    static let reservedHeight: CGFloat = 60
+
     private let accent = Color(red: 1.0, green: 0.9, blue: 0.0)
 
     private struct Item: Identifiable {
@@ -525,7 +528,8 @@ private struct CTLTabBarBackground: ViewModifier {
 
 enum MapPanelShortcut: String, CaseIterable, Identifiable {
     // Les circuits s'ouvrent depuis Trajets ; leur onglet laisse la place aux Événements en direct (5 déc. 2026).
-    case routes, events, favorites
+    // « Destinations » juste après la carte, avec les favoris dedans (Wael, 1er janv. 2027).
+    case destinations, routes, events
 
     var id: String { rawValue }
     var tabID: String { "ctl-panel-" + rawValue }
@@ -534,7 +538,7 @@ enum MapPanelShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .routes: return "Trajets"
         case .events: return "Événements"
-        case .favorites: return "Favoris"
+        case .destinations: return "Destinations"
         }
     }
 
@@ -542,7 +546,7 @@ enum MapPanelShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .routes: return "point.topleft.down.curvedto.point.bottomright.up"
         case .events: return "ticket.fill"
-        case .favorites: return "star.fill"
+        case .destinations: return "mappin.and.ellipse"
         }
     }
 }
