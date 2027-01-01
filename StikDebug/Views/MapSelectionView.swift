@@ -2972,11 +2972,15 @@ struct LocationSimulationView: View {
     }
 
     private func routeProblemText(_ error: Error, mode: TravelMode, several: Bool) -> String {
-        if let code = (error as? MKError)?.code, code != .directionsNotFound {
-            return "Trajet pas calculé. Vérifie ta connexion, puis touche « Réessayer »."
+        let noRoute = (error as? MKError)?.code == .directionsNotFound
+        if several {
+            return noRoute ? "Un des lieux n'est pas joignable comme ça. Change de transport, ou retire ce lieu."
+                : "Trajet pas calculé. Change de transport, ou vérifie ta connexion puis touche « Réessayer »."
         }
-        if several { return "Un des lieux n'est pas joignable comme ça. Change de transport, ou retire ce lieu." }
-        return mode.followsRoads ? "Pas de route jusque-là. Choisis l'avion ou le bateau." : "Aucun trajet trouvé. Essaie un autre lieu."
+        guard mode.followsRoads else { return "Aucun trajet trouvé. Essaie un autre lieu." }
+        // Plans ne dit pas toujours « pas de route » quand il y a la mer : on propose l'avion dans tous les cas.
+        return noRoute ? "Pas de route jusque-là. Choisis l'avion ou le bateau."
+            : "Pas de route trouvée. Choisis l'avion ou le bateau, ou vérifie ta connexion puis touche « Réessayer »."
     }
 
     /// Départ, destinations et étapes, l'un sous l'autre.
