@@ -79,6 +79,7 @@ final class AccountStore: ObservableObject {
     private var pendingSeconds = 0
     private var timer: Timer?
     private var checkInFlight = false
+    private var checkAgain = false
 
     private init() {
         // L'ancien mode invité des tests internes n'existe plus : on efface sa trace.
@@ -262,12 +263,22 @@ final class AccountStore: ObservableObject {
 
     private func check() async {
         let alreadyRunning: Bool = await MainActor.run {
-            if checkInFlight { return true }
+            if checkInFlight {
+                checkAgain = true // une info nouvelle (la date de coupure) est arrivée pendant l'envoi : on renvoie juste après
+                return true
+            }
             checkInFlight = true
             return false
         }
         if alreadyRunning { return }
-        defer { Task { @MainActor in self.checkInFlight = false } }
+        defer {
+            Task { @MainActor in
+                self.checkInFlight = false
+                guard self.checkAgain else { return }
+                self.checkAgain = false
+                self.refreshAccess()
+            }
+        }
 
         guard let token = await validAccessToken() else { return }
         let sending = min(pendingSeconds, maxSecondsPerCall)

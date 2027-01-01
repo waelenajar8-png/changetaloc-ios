@@ -34,12 +34,16 @@ jobs:
           d=json.loads(subprocess.check_output("xcrun simctl list devices available -j",shell=True))["devices"]
           r=[k for k in sorted(d) if "iOS" in k and d[k]][-1]; l=[x for x in d[r] if x["name"].startswith("iPhone")]
           print("SIM="+l[-1]["udid"]); petit=""
-          for t in ("iPhone-SE-3rd-generation","iPhone-12-mini","iPhone-13-mini","iPhone-16e"):
-              c=subprocess.run(f"xcrun simctl create Petit com.apple.CoreSimulator.SimDeviceType.{t} {r}",shell=True,capture_output=True,text=True)
-              if c.returncode==0: petit=c.stdout.strip(); print("PETIT_NOM="+t); break
+          rt=[x for x in json.loads(subprocess.check_output("xcrun simctl list runtimes -j",shell=True))["runtimes"] if x["identifier"]==r][0]
+          ids=[x["identifier"] for x in rt.get("supportedDeviceTypes",[]) if "iPhone" in x["identifier"]]; print("TYPES="+" ".join(i.split(".")[-1] for i in ids))
+          for t in ("iPhone-SE-3rd-generation","iPhone-SE--2nd-generation-","iPhone-13-mini","iPhone-12-mini","iPhone-11","iPhone-16e","iPhone-17e"):
+              c=[i for i in ids if i.endswith(t)]
+              if not c: continue
+              o=subprocess.run(["xcrun","simctl","create","Petit",c[0],r],capture_output=True,text=True)
+              if o.returncode==0: petit=o.stdout.strip(); print("PETIT_NOM="+t); break
           print("PETIT="+petit)
           E
-          grep -E "SIM|PETIT" "$GITHUB_ENV"
+          grep -E "SIM|PETIT|TYPES" "$GITHUB_ENV"
       - name: Construire
         run: |
           xcodebuild build -project StikDebug.xcodeproj -scheme StikDebug -configuration Debug -destination "id=$SIM" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
@@ -47,8 +51,9 @@ jobs:
         run: |
           set +e
           app=$(find build/Build/Products -name StikDebug.app -maxdepth 3 | head -1); B=com.stik.stikdebug
-          photo() { xcrun simctl io "$1" screenshot e.png >/dev/null 2>&1; sips -Z 1000 -s format jpeg -s formatOptions 50 e.png --out e.jpg >/dev/null; echo "IMAGE_DEBUT $2"; base64 -b 200 -i e.jpg; echo "IMAGE_FIN"; }
+          photo() { rm -f e.png e.jpg; for k in 1 2 3; do xcrun simctl io "$1" screenshot --type=png /tmp/e.png 2>photo.txt && mv /tmp/e.png e.png && break; tail -3 photo.txt; sleep 4; done; sips -Z 1000 -s format jpeg -s formatOptions 50 e.png --out e.jpg >/dev/null; echo "IMAGE_DEBUT $2"; base64 -b 200 -i e.jpg; echo "IMAGE_FIN"; }
           lance() { SIMCTL_CHILD_ESSAI=$2 xcrun simctl launch --terminate-running-process "$1" $B -AppleLanguages "(fr)" -AppleLocale fr_FR -didShowWelcomeGuide YES >/dev/null; }
+          df -h . | tail -1; whoami; pwd
           for S in $SIM $PETIT; do
             xcrun simctl boot "$S"; xcrun simctl bootstatus "$S" >/dev/null; sleep 20
             for e in 1 2 3; do xcrun simctl install "$S" "$app" && break; sleep 20; done
