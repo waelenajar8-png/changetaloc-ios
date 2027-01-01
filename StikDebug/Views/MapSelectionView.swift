@@ -1549,9 +1549,7 @@ struct LocationSimulationView: View {
         ).formatted(.measurement(width: .abbreviated, usage: .road))
         let travel = routeLegs.isEmpty ? routePlan.expectedTravelTime : routeLegs.reduce(0, +)
         var parts = [distanceText]
-        if let durationText = Self.routeDurationFormatter.string(from: travel), !durationText.isEmpty {
-            parts.append(durationText)
-        }
+        parts.append(StopPause.durationText(max(1, Int((travel / 60).rounded()))))
         if let arrival = routeSchedule.last?.arrival {
             parts.append("arrivée vers \(tripTimeText(arrival))")
         }
@@ -2742,7 +2740,7 @@ struct LocationSimulationView: View {
                         if index > 0 {
                             Image(systemName: "arrow.right")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.primary.opacity(0.6))
                         }
                         Label("\(leg.title) \(legDurationText(leg.duration))", systemImage: leg.systemImage)
                             .font(.caption.weight(.semibold))
@@ -2755,7 +2753,7 @@ struct LocationSimulationView: View {
             ForEach(journeyNotes, id: \.self) { note in
                 Label(note, systemImage: "info.circle")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.6))
                     .multilineTextAlignment(.leading)
             }
         }
@@ -2818,7 +2816,7 @@ struct LocationSimulationView: View {
                 if useTransportHubs {
                     Text("Pour rejoindre \(hubKind.article) et en repartir :")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.primary.opacity(0.6))
                     HStack(spacing: 8) {
                         ForEach(AccessMode.allCases) { mode in
                             accessModeButton(mode)
@@ -2971,16 +2969,11 @@ struct LocationSimulationView: View {
         }
     }
 
+    /// Plans répond « erreur du serveur » quand il y a la mer entre les deux : impossible de savoir si c'est la connexion.
+    /// On propose donc l'avion, et « Réessayer » est toujours à côté.
     private func routeProblemText(_ error: Error, mode: TravelMode, several: Bool) -> String {
-        let noRoute = (error as? MKError)?.code == .directionsNotFound
-        if several {
-            return noRoute ? "Un des lieux n'est pas joignable comme ça. Change de transport, ou retire ce lieu."
-                : "Trajet pas calculé. Change de transport, ou vérifie ta connexion puis touche « Réessayer »."
-        }
-        guard mode.followsRoads else { return "Aucun trajet trouvé. Essaie un autre lieu." }
-        // Plans ne dit pas toujours « pas de route » quand il y a la mer : on propose l'avion dans tous les cas.
-        return noRoute ? "Pas de route jusque-là. Choisis l'avion ou le bateau."
-            : "Pas de route trouvée. Choisis l'avion ou le bateau, ou vérifie ta connexion puis touche « Réessayer »."
+        if several { return "Un des lieux n'est pas joignable comme ça. Change de transport, ou retire-le." }
+        return mode.followsRoads ? "Pas de route trouvée. Essaie l'avion ou le bateau." : "Aucun trajet trouvé. Essaie un autre lieu."
     }
 
     /// Départ, destinations et étapes, l'un sous l'autre.
@@ -3031,7 +3024,7 @@ struct LocationSimulationView: View {
             }
             if tripPlaces.count > 1 {
                 Button { removePlace(at: index) } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 28, height: 32)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.primary.opacity(0.6)).frame(width: 28, height: 32)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Retirer \(place.title)")
@@ -3097,7 +3090,7 @@ struct LocationSimulationView: View {
                 }
                 Text("Tu es déjà au point de départ. Garde l'app ouverte : le trajet démarre tout seul.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.6))
                     .multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     Button(action: startScheduledRouteNow) {
@@ -3126,8 +3119,8 @@ struct LocationSimulationView: View {
                     Image(systemName: "clock")
                     Text(scheduledDeparture.map { "Départ \(departureDayText($0))" } ?? "Départ : maintenant")
                     Spacer()
-                    Text(scheduledDeparture == nil ? "Choisir jour et heure" : "Modifier")
-                        .foregroundStyle(.secondary)
+                    Text(scheduledDeparture == nil ? "Programmer" : "Modifier")
+                        .foregroundStyle(Color.primary.opacity(0.6))
                 }
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 12)
@@ -3259,14 +3252,14 @@ struct LocationSimulationView: View {
                         ProgressView().controlSize(.mini)
                         Text("Calcul du trajet…")
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.6))
                 } else if let routeSummaryText {
-                    Text(routeSummaryText).foregroundStyle(.secondary)
+                    Text(routeSummaryText).foregroundStyle(Color.primary.opacity(0.6))
                 }
             }
             .font(.footnote)
             Spacer(minLength: 0)
-            if routeProblem?.contains("Réessayer") == true {
+            if routeProblem != nil {
                 Button("Réessayer", action: refreshRoute).font(.footnote.weight(.semibold))
             }
             Button(action: resetRouteSelection) {
@@ -3276,7 +3269,7 @@ struct LocationSimulationView: View {
                     .background(Color.primary.opacity(0.08), in: Circle())
             }
             .buttonStyle(PressableButtonStyle())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.primary.opacity(0.6))
             .disabled(isBusy)
             .accessibilityLabel("Fermer le trajet")
         }
@@ -3294,6 +3287,7 @@ struct LocationSimulationView: View {
     }
 
     private var modePicker: some View {
+        ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(TravelMode.allCases) { mode in
@@ -3321,13 +3315,17 @@ struct LocationSimulationView: View {
                     .accessibilityLabel(mode.title)
                     // 4 modes et demi visibles : le bout du 5e montre qu'on peut faire défiler.
                     .containerRelativeFrame(.horizontal, count: 9, span: 2, spacing: 8)
+                    .id(mode.rawValue)
                 }
             }
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.viewAligned)
-        .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
-        .opacity(isRouteRunning ? 0.55 : 1)
+        .disabled(isBusy)
+        // Le moyen choisi reste toujours visible (l'avion est au bout de la liste).
+        .onAppear { proxy.scrollTo(travelModeRaw, anchor: .center) }
+        .onChange(of: travelModeRaw) { _, mode in withAnimation { proxy.scrollTo(mode, anchor: .center) } }
+        }
     }
 
     @ViewBuilder
@@ -3389,6 +3387,7 @@ struct LocationSimulationView: View {
             routePlan == nil ||
             routePlaybackSamples.isEmpty
         )
+        .opacity(routeProblem == nil ? 1 : 0.4)
     }
 
     private var realPositionButton: some View {
@@ -3418,6 +3417,7 @@ struct LocationSimulationView: View {
                     Text(waiting == nil ? "En route vers \(target)" : "En pause : \(target)").lineLimit(1)
                 }
                 .font(.headline)
+                .foregroundStyle(Color.primary)
                 if let waiting {
                     Text("Tu repars vers \(tripTimeText(waiting))")
                 } else if let arrival = arrivalAtCurrentPlace {
@@ -3432,7 +3432,7 @@ struct LocationSimulationView: View {
                 Text("Garde l'app ouverte en arrière-plan, et WireGuard allumé.").font(.caption).padding(.top, 2)
             }
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.primary.opacity(0.6))
             .frame(maxWidth: .infinity, alignment: .leading)
             if waiting != nil {
                 Button { skipPause = true } label: {

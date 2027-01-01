@@ -12,7 +12,6 @@ for f in glob.glob("StikDebug/**/*.swift", recursive=True):
 ed("StikDebug/Services/AppExpiry.swift", [("    static func scheduleReminders() {\n", "    static func scheduleReminders() {\n        if true { return }\n")])
 ed("StikDebug/Views/MapSelectionView.swift", [
     ("            if locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {", "            if false {"),
-    ("        let noRoute = (error as? MKError)?.code == .directionsNotFound\n", "        let noRoute = (error as? MKError)?.code == .directionsNotFound; NSLog(\"ESSAI9 erreur=%@\", String(describing: error))\n"),
     ("        let code = simulate_location(deviceIP, coordinate.latitude, coordinate.longitude, pairingFilePath)\n", "        let code: Int32 = 0\n"),
     ("        FileManager.default.fileExists(atPath: pairingFilePath)\n", "        true\n"),
     ("        .onAppear {\n            loadBookmarks()\n", "        .onAppear {\n            essai()\n            loadBookmarks()\n"),
@@ -30,8 +29,9 @@ ed("StikDebug/Views/MapSelectionView.swift", [
             case "1": applySelection(marseille); selectedPlaceName = "Marseille, Vieux-Port"
             case "2": applySelection(marseille); selectedPlaceName = "Marseille, Vieux-Port"; startResendLoop(with: marseille)
             case "3": voyage()
-            case "4", "7": voyage(); apres(6) { addPlace(title: "Nice, promenade des Anglais", at: nice, as: .destination); addPlace(title: "Lyon, Part-Dieu", at: lyon, as: .step(before: 0)); if cas == "7" { apres(8) { editedPause = EditedPause(id: 0) } } }
+            case "4", "7": voyage(); apres(6) { addPlace(title: "Nice, promenade des Anglais", at: nice, as: .destination); addPlace(title: "Lyon, Part-Dieu", at: lyon, as: .step(before: 0)); if cas == "7" { apres(4) { editedPause = EditedPause(id: 0) } } }
             case "5": voyage(); apres(6) { travelModeRaw = TravelMode.plane.rawValue }
+            case "12": NotificationCenter.default.post(name: .init("essaiReglages"), object: nil)
             case "6": showBookmarks = true
             case "8":
                 applySelection(paris); startResendLoop(with: paris)
@@ -54,3 +54,5 @@ ed("StikDebug/Views/MapSelectionView.swift", [
 
     private func stopHere() {'''),
 ])
+ed("StikDebug/Views/MainTabView.swift", [("            .onOpenURL { url in\n                handleURL(url)", "            .onReceive(NotificationCenter.default.publisher(for: .init("+'"essaiReglages"'+"))) { _ in selection = AppFeature.settings.id }\n            .onOpenURL { url in\n                handleURL(url)")])
+ed("StikDebug/Views/SettingsView.swift", [("            .navigationTitle(\"Réglages\")\n", "            .defaultScrollAnchor(.bottom)\n            .navigationTitle(\"Réglages\")\n")])

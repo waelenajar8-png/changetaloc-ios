@@ -61,10 +61,10 @@ jobs:
             for e in 1 2 3; do xcrun simctl install "$S" "$app" && break; sleep 20; done
             xcrun simctl privacy "$S" grant location-always $B; n=grand; [ "$S" = "$PETIT" ] && n=petit
             (xcrun simctl spawn "$S" log stream --style compact --predicate 'eventMessage CONTAINS "ESSAI9"' > j-$n.log &); lance $S 0; sleep 25
-            for c in 1 2 3 4 5 6 7 8 10 11; do lance $S $c; sleep 17; photo $S "$n-$c"; done
+            for c in $([ $n = grand ] && echo 3 4 5 7 8 11 12 || echo 3 4 5 8 10 12); do lance $S $c; sleep 17; photo $S "$n-$c"; done
             if [ $n = grand ]; then
               (xcrun simctl spawn "$S" log stream --style compact --predicate 'eventMessage CONTAINS "ESSAI9"' > j.log &) ; sleep 2
-              lance $S 9; sleep 20; photo $S "$n-9a"; sleep 12; photo $S "$n-9b"; sleep 45; photo $S "$n-9c"; grep -o "ESSAI9.*" j.log | uniq -c
+              lance $S 9; sleep 20; photo $S "$n-9a"; sleep 12; photo $S "$n-9b"; grep -o "ESSAI9.*" j.log | uniq -c
             fi
             grep -o "ESSAI9 erreur.*" j-$n.log | cut -c1-300; xcrun simctl shutdown "$S"
           done
