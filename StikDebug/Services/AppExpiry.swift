@@ -18,11 +18,12 @@ enum RenewHelp {
         }
         return false
     }()
+    /// En français, on écrit aussi les mots anglais : un siboot installé avant le 27 déc. 2026 est resté en anglais (vu le 1er janv. 2027).
     /// Chemin dans siboot pour renouveler l'app (7 jours de plus).
-    static let renewPath = sibootInFrench ? "« Mes apps » › « Renouveler »" : "« My apps » › « Refresh »"
+    static let renewPath = sibootInFrench ? "« Mes apps » › « Renouveler » (ou « My apps » › « Refresh »)" : "« My apps » › « Refresh »"
     /// Chemin dans siboot pour installer la nouvelle version.
     static let installPath = sibootInFrench
-        ? "« Installer » › « IPA personnalisé », colle changetaloc.com/telecharger/iphone, « Obtenir » puis « Installer »"
+        ? "« Installer » › « IPA personnalisé », colle changetaloc.com/telecharger/iphone, « Obtenir » puis « Installer » (en anglais : « Install », « Custom .ipa », « Get »)"
         : "« Install » › « Custom .ipa », colle changetaloc.com/telecharger/iphone, « Get » puis « Install »"
     static let iphone = "Sur l'iPhone : ferme ChangeTaLoc, vérifie que « ChangeTaLoc » est allumé dans WireGuard, ouvre a-Shell mini, tape siboot, puis \(renewPath)."
     static let computer = "Avec l'ordinateur : branche ton iPhone, ouvre l'assistant ChangeTaLoc et clique sur « Mettre à jour ou renouveler »."
