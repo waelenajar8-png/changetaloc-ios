@@ -31,17 +31,19 @@ jobs:
           xcrun simctl list runtimes | tail -3
           python3 - >> "$GITHUB_ENV" <<'E'
           import json,subprocess
-          d=json.loads(subprocess.check_output("xcrun simctl list devices available -j",shell=True))["devices"]
-          r=[k for k in sorted(d) if "iOS" in k and d[k]][-1]; l=[x for x in d[r] if x["name"].startswith("iPhone")]
-          print("SIM="+l[-1]["udid"]); petit=""
-          rt=[x for x in json.loads(subprocess.check_output("xcrun simctl list runtimes -j",shell=True))["runtimes"] if x["identifier"]==r][0]
-          ids=[x["identifier"] for x in rt.get("supportedDeviceTypes",[]) if "iPhone" in x["identifier"]]; print("TYPES="+" ".join(i.split(".")[-1] for i in ids))
-          for t in ("iPhone-SE-3rd-generation","iPhone-SE--2nd-generation-","iPhone-13-mini","iPhone-12-mini","iPhone-11","iPhone-16e","iPhone-17e"):
-              c=[i for i in ids if i.endswith(t)]
-              if not c: continue
-              o=subprocess.run(["xcrun","simctl","create","Petit",c[0],r],capture_output=True,text=True)
-              if o.returncode==0: petit=o.stdout.strip(); print("PETIT_NOM="+t); break
-          print("PETIT="+petit)
+          R=[x for x in json.loads(subprocess.check_output("xcrun simctl list runtimes -j",shell=True))["runtimes"] if x.get("isAvailable") and "iOS" in x["identifier"]]
+          R.sort(key=lambda x:[int(n) for n in x["version"].split(".")],reverse=True)
+          def cree(nom,modeles):
+              for x in R:
+                  ids=[t["identifier"] for t in x.get("supportedDeviceTypes",[]) if "iPhone" in t["identifier"]]
+                  for m in modeles:
+                      for c in [i for i in ids if i.split(".")[-1]==m]:
+                          o=subprocess.run(["xcrun","simctl","create",nom,c,x["identifier"]],capture_output=True,text=True)
+                          if o.returncode==0: return o.stdout.strip(), m+"_iOS_"+x["version"]
+              return "","aucun"
+          print("SIM=%s\nSIM_NOM=%s"%cree("Grand",["iPhone-17-Pro","iPhone-17","iPhone-16-Pro","iPhone-16"]))
+          print("PETIT=%s\nPETIT_NOM=%s"%cree("Petit",["iPhone-SE-3rd-generation","iPhone-SE--2nd-generation-","iPhone-13-mini","iPhone-12-mini","iPhone-16e","iPhone-17e"]))
+          print("TYPES="+" / ".join(x["version"]+" "+",".join(t["identifier"].split(".")[-1].replace("iPhone-","") for t in x.get("supportedDeviceTypes",[])) for x in R))
           E
           grep -E "SIM|PETIT|TYPES" "$GITHUB_ENV"
       - name: Construire
