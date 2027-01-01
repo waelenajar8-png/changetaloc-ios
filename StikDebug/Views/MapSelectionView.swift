@@ -27,6 +27,31 @@ private struct CoordinateSnapshot: Equatable {
 private struct RouteSearchSelection {
     let title: String
     let coordinate: CLLocationCoordinate2D
+    /// Étape : un arrêt en route, avant une destination. Sinon c'est une destination.
+    var isStep = false
+    /// Combien de temps on reste là avant de repartir (sans effet sur la dernière destination).
+    var pause = StopPause.none
+}
+
+/// Ce qu'on est en train d'ajouter au trajet.
+private enum StopAddition: Identifiable {
+    case destination
+    /// Avant le lieu placé à cet endroit de la liste.
+    case step(before: Int)
+
+    var id: String {
+        switch self {
+        case .destination: return "destination"
+        case .step(let index): return "step-\(index)"
+        }
+    }
+}
+
+/// Où en est le trajet lancé : tronçon en cours, temps déjà passé dessus, pause éventuelle.
+private struct RouteProgress {
+    var leg = 0
+    var elapsed: TimeInterval = 0
+    var waitingUntil: Date?
 }
 
 private enum RouteSearchField {
@@ -137,6 +162,8 @@ private enum TravelMode: String, CaseIterable, Identifiable {
 private struct RoutePlaybackSample: Sendable {
     let coordinate: CLLocationCoordinate2D
     let delayFromPrevious: TimeInterval
+    /// Arrivée au lieu intermédiaire n : la pause choisie est lue à ce moment-là.
+    var stopIndex: Int? = nil
 }
 
 // MARK: - Trajet complet : rejoindre la gare, l'aéroport ou le port, voyager, puis finir le trajet.
@@ -530,18 +557,18 @@ private func buildJourneyPlans(
     return plans
 }
 
-/// Trajet avec étapes : chaque tronçon suit le mode choisi, avec une pause à chaque étape.
+/// Trajet avec plusieurs lieux : chaque tronçon suit le mode choisi. Les pauses ne sont pas dans le tracé :
+/// elles sont lues à l'arrivée à chaque lieu, donc on peut les changer sans tout recalculer.
 private func buildStopsPlan(
     points: [CLLocationCoordinate2D],
     mode: TravelMode,
-    customKmh: Double,
-    pauseSeconds: TimeInterval
-) async throws -> (plan: RouteSimulationPlan, samples: [RoutePlaybackSample]) {
+    customKmh: Double
+) async throws -> (plan: RouteSimulationPlan, samples: [RoutePlaybackSample], legs: [TimeInterval]) {
     let fixedSpeed = mode.fixedSpeed(customKmh: customKmh)
     var displayCoordinates: [CLLocationCoordinate2D] = []
     var samples: [RoutePlaybackSample] = []
     var totalDistance: CLLocationDistance = 0
-    var totalDuration: TimeInterval = 0
+    var legs: [TimeInterval] = []
     let legCount = points.count - 1
     guard legCount > 0 else {
         throw NSError(domain: "RouteSimulation", code: -1, userInfo: [NSLocalizedDescriptionKey: "Aucun itinéraire trouvé."])
@@ -557,7 +584,9 @@ private func buildStopsPlan(
         } else {
             segment = directSegment(from: from, to: to, greatCircle: mode == .plane, speed: fixedSpeed ?? 13.4)
         }
-        guard !segment.coordinates.isEmpty else { continue }
+        guard !segment.coordinates.isEmpty else {
+            throw NSError(domain: "RouteSimulation", code: -1, userInfo: [NSLocalizedDescriptionKey: "Aucun itinéraire trouvé."])
+        }
 
         // On relie chaque tronçon à la fin du précédent pour éviter tout saut de position.
         let path = (displayCoordinates.last.map { [$0] } ?? []) + segment.coordinates
@@ -565,17 +594,11 @@ private func buildStopsPlan(
         samples.append(contentsOf: samples.isEmpty ? legSamples : Array(legSamples.dropFirst()))
         displayCoordinates.append(contentsOf: segment.coordinates)
         totalDistance += segment.distance
-        totalDuration += segment.distance / max(segment.speed, RouteSimulationDefaults.minimumSpeedMetersPerSecond)
+        legs.append(segment.distance / max(segment.speed, RouteSimulationDefaults.minimumSpeedMetersPerSecond))
 
-        // Pause à chaque étape (pas à l'arrivée) : la position reste sur place et continue d'être envoyée.
-        if index < legCount - 1, pauseSeconds > 0, let stop = displayCoordinates.last {
-            var remaining = pauseSeconds
-            while remaining > 0 {
-                let delay = min(5, remaining)
-                samples.append(RoutePlaybackSample(coordinate: stop, delayFromPrevious: delay))
-                remaining -= delay
-            }
-            totalDuration += pauseSeconds
+        // Lieu intermédiaire atteint : la pause choisie se fait ici (pas à l'arrivée finale).
+        if index < legCount - 1, let stop = displayCoordinates.last {
+            samples.append(RoutePlaybackSample(coordinate: stop, delayFromPrevious: 0, stopIndex: index))
         }
     }
 
@@ -583,8 +606,9 @@ private func buildStopsPlan(
         throw NSError(domain: "RouteSimulation", code: -1, userInfo: [NSLocalizedDescriptionKey: "Aucun itinéraire trouvé."])
     }
     return (
-        RouteSimulationPlan(displayCoordinates: displayCoordinates, distance: totalDistance, expectedTravelTime: totalDuration),
-        samples
+        RouteSimulationPlan(displayCoordinates: displayCoordinates, distance: totalDistance, expectedTravelTime: legs.reduce(0, +)),
+        samples,
+        legs
     )
 }
 
@@ -1392,7 +1416,8 @@ struct LocationSimulationView: View {
     @AppStorage("travelMode") private var travelModeRaw = TravelMode.car.rawValue
     @AppStorage("customSpeedKmh") private var customSpeedKmh = 50.0
     /// Trajet complet (train, avion, bateau) : passer par la gare, l'aéroport ou le port.
-    @AppStorage("useTransportHubs") private var useTransportHubs = true
+    /// Éteint au début de chaque trajet : sinon l'avion fait 3 trajets d'un coup et on s'y perd (Wael, 1er janv. 2027).
+    @State private var useTransportHubs = false
     @AppStorage("accessMode") private var accessModeRaw = AccessMode.car.rawValue
     private var accessMode: AccessMode {
         AccessMode(rawValue: accessModeRaw) ?? .car
@@ -1404,8 +1429,15 @@ struct LocationSimulationView: View {
     @State private var journeyPlans: [AccessMode: JourneyPlan] = [:]
     // Étapes, pauses et départ programmé.
     @State private var routeStops: [RouteSearchSelection] = []
-    @AppStorage("stopPauseMinutes") private var stopPauseMinutes = 0
-    @State private var showStopSearch = false
+    @State private var stopAddition: StopAddition?
+    @State private var editedPause: EditedPause?
+    /// Durée de chaque tronçon, pauses non comprises.
+    @State private var routeLegs: [TimeInterval] = []
+    @State private var routeProgress: RouteProgress?
+    @State private var skipPause = false
+    /// Pourquoi le trajet n'a pas pu être calculé, affiché dans le panneau (pas de fenêtre à fermer).
+    @State private var routeProblem: String?
+    private struct EditedPause: Identifiable { let id: Int }
     @State private var showCircuits = false
     @State private var showEvents = false
     @State private var showPlanning = false
@@ -1515,31 +1547,13 @@ struct LocationSimulationView: View {
             value: routePlan.distance / 1000,
             unit: UnitLength.kilometers
         ).formatted(.measurement(width: .abbreviated, usage: .road))
-        let durationText = Self.routeDurationFormatter.string(from: routePlan.expectedTravelTime)
-        let speedText = travelMode.speedHint(customKmh: customSpeedKmh)
-        if let durationText, !durationText.isEmpty {
-            return "\(distanceText) • \(durationText) • \(speedText)"
+        let travel = routeLegs.isEmpty ? routePlan.expectedTravelTime : routeLegs.reduce(0, +)
+        var parts = [distanceText]
+        parts.append(StopPause.durationText(max(1, Int((travel / 60).rounded()))))
+        if let arrival = routeSchedule.last?.arrival {
+            parts.append("arrivée vers \(tripTimeText(arrival))")
         }
-        return "\(distanceText) • \(speedText)"
-    }
-
-    private var routeStatusText: String {
-        if simulationSession.routeCoordinates != nil {
-            return "Trajet en cours."
-        }
-        if isLoadingRoute {
-            return "Calcul du trajet…"
-        }
-        if isPrefetchingRouteSpeeds {
-            return "Préparation du trajet…"
-        }
-        if routePlan != nil {
-            return "Trajet prêt."
-        }
-        if routeStartSelection != nil || routeEndSelection != nil {
-            return "Choisis un départ et une arrivée."
-        }
-        return "Crée un trajet avec le bouton en haut."
+        return parts.joined(separator: " · ")
     }
 
     /// Icône + petit mot en dessous : sans texte, personne ne devine ce que fait chaque bouton.
@@ -1668,8 +1682,8 @@ struct LocationSimulationView: View {
                                 .tint(.red)
                         }
                         ForEach(Array(routeStops.enumerated()), id: \.offset) { index, stop in
-                            Marker("Étape \(index + 1) · \(stop.title)", systemImage: "flag.fill", coordinate: stop.coordinate)
-                                .tint(.purple)
+                            Marker(stop.title, systemImage: stop.isStep ? "cup.and.saucer.fill" : "\(min(destinationNumber(index), 50)).circle.fill", coordinate: stop.coordinate)
+                                .tint(stop.isStep ? .purple : .red)
                         }
                         ForEach(Array(journeyHubs.enumerated()), id: \.offset) { _, hub in
                             Marker(hub.name, systemImage: hub.systemImage, coordinate: hub.coordinate)
@@ -1696,6 +1710,8 @@ struct LocationSimulationView: View {
                         searchCompleter.results = []
                         return
                     }
+                    // Un trajet est ouvert : toucher la carte ne doit pas l'effacer. La croix du panneau le ferme.
+                    if hasRouteContext { return }
                     if let loc = proxy.convert(point, from: .local) {
                         applySelection(loc)
                     }
@@ -1883,8 +1899,10 @@ struct LocationSimulationView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showDuo = true }
                 }
             ) { startSelection, endSelection in
+                resetRouteSelection()
                 routeStartSelection = startSelection
                 routeEndSelection = endSelection
+                travelModeRaw = TravelMode.car.rawValue
                 refreshRoute()
             }
         }
@@ -1948,11 +1966,24 @@ struct LocationSimulationView: View {
                 loadCircuit(circuit)
             }
         }
-        .sheet(isPresented: $showStopSearch) {
-            StopSearchSheet { title, stopCoordinate in
-                showStopSearch = false
-                routeStops.append(RouteSearchSelection(title: title, coordinate: stopCoordinate))
-                refreshRoute()
+        .sheet(item: $stopAddition) { addition in
+            StopSearchSheet(isStep: addition.id != "destination") { title, stopCoordinate in
+                stopAddition = nil
+                addPlace(title: title, at: stopCoordinate, as: addition)
+            }
+        }
+        .sheet(item: $editedPause) { edited in
+            if routeStops.indices.contains(edited.id) {
+                StopPauseSheet(
+                    place: routeStops[edited.id].title,
+                    initial: routeStops[edited.id].pause,
+                    arrival: routeSchedule.indices.contains(edited.id) ? routeSchedule[edited.id].arrival : nil,
+                    canApplyEverywhere: routeStops.count > 1
+                ) { pause, everywhere in
+                    editedPause = nil
+                    setPause(pause, at: edited.id, everywhere: everywhere)
+                }
+                .presentationDetents([.medium, .large])
             }
         }
         .sheet(isPresented: $showDeparturePicker) {
@@ -2053,6 +2084,7 @@ struct LocationSimulationView: View {
         )
         journeyPlans = plans
         routePlaybackSamples = plan.samples
+        routeLegs = [plan.duration]
         journeyLegs = plan.legs
         journeyHubs = plan.hubs
         journeyNotes = plan.notes
@@ -2149,18 +2181,18 @@ struct LocationSimulationView: View {
             || (searchFocused && searchText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2)
     }
 
-    /// Onglets du bas Trajets / Circuits / Favoris.
+    /// Onglets du bas Destinations / Trajets / Événements.
     private func openMapPanel(_ name: String?) {
         guard let name, let shortcut = MapPanelShortcut(rawValue: name) else { return }
         dismissKeyboard()
-        if shortcut != .favorites, isBusy || isRouteRunning || departureWaitTask != nil {
+        if shortcut != .destinations, isBusy || isRouteRunning || departureWaitTask != nil {
             alertTitle = "Un trajet est en cours"
             alertMessage = "Arrête d'abord le trajet en cours, puis réessaie."
             showAlert = true
             return
         }
         switch shortcut {
-        case .favorites: showBookmarks = true
+        case .destinations: showBookmarks = true
         case .routes: premium("Les trajets", "trips_basic") { showRouteSearch = true }
         case .events: premium("Les événements en direct", "events") { showEvents = true }
         }
@@ -2559,7 +2591,7 @@ struct LocationSimulationView: View {
         showAlert = true
     }
 
-    /// Faux voyage : voiture jusqu'à l'aéroport, vol avec la vraie durée, puis voiture jusqu'au lieu choisi.
+    /// Faux voyage : de ta position (ou de ta maison) au lieu choisi, en voiture au départ. On change ensuite de moyen de transport.
     private func startFakeTrip() {
         premium("Le faux voyage", "fake_trip") {
             guard let destination = coordinate else { return }
@@ -2574,7 +2606,7 @@ struct LocationSimulationView: View {
             resetRouteSelection()
             routeStartSelection = RouteSearchSelection(title: simulationSession.coordinate == nil ? "Ma maison" : "Ma position", coordinate: start)
             routeEndSelection = RouteSearchSelection(title: title, coordinate: destination)
-            travelModeRaw = TravelMode.plane.rawValue
+            travelModeRaw = TravelMode.car.rawValue
             refreshRoute()
         }
     }
@@ -2625,10 +2657,9 @@ struct LocationSimulationView: View {
             stopJoystickLoop()
             resetRouteSelection()
             routeStartSelection = RouteSearchSelection(title: simulationSession.coordinate == nil ? "Ma maison" : "Ma position", coordinate: start)
-            routeStops = [RouteSearchSelection(title: "\(event.title) — \(event.venue)", coordinate: venue)]
+            routeStops = [RouteSearchSelection(title: "\(event.title) — \(event.venue)", coordinate: venue, pause: .minutes(stay))]
             routeEndSelection = RouteSearchSelection(title: homeCoordinate == nil ? "Retour au départ" : "Retour à la maison", coordinate: back)
             travelModeRaw = (far ? TravelMode.plane : TravelMode.car).rawValue
-            stopPauseMinutes = stay
             refreshRoute()
         }
     }
@@ -2709,7 +2740,7 @@ struct LocationSimulationView: View {
                         if index > 0 {
                             Image(systemName: "arrow.right")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.primary.opacity(0.6))
                         }
                         Label("\(leg.title) \(legDurationText(leg.duration))", systemImage: leg.systemImage)
                             .font(.caption.weight(.semibold))
@@ -2722,7 +2753,7 @@ struct LocationSimulationView: View {
             ForEach(journeyNotes, id: \.self) { note in
                 Label(note, systemImage: "info.circle")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.6))
                     .multilineTextAlignment(.leading)
             }
         }
@@ -2785,7 +2816,7 @@ struct LocationSimulationView: View {
                 if useTransportHubs {
                     Text("Pour rejoindre \(hubKind.article) et en repartir :")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.primary.opacity(0.6))
                     HStack(spacing: 8) {
                         ForEach(AccessMode.allCases) { mode in
                             accessModeButton(mode)
@@ -2879,77 +2910,169 @@ struct LocationSimulationView: View {
         joystickVector = .zero
     }
 
-    /// Étapes du trajet et pause à chaque étape.
-    @ViewBuilder
-    private var stopsSection: some View {
-        if !isRouteRunning && departureWaitTask == nil {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label(routeStops.isEmpty ? "Étapes" : "Étapes (\(routeStops.count))", systemImage: "flag.fill")
-                        .font(.footnote.weight(.semibold))
-                    Spacer()
-                    Button {
-                        premium("Les étapes", "itinerary_pro") { showStopSearch = true }
-                    } label: {
-                        Label(account.can("itinerary_pro") ? "Ajouter une étape" : "Ajouter une étape 🔒", systemImage: "plus")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 30)
-                            .background(Color.primary.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .foregroundStyle(.primary)
-                    .disabled(isBusy || routeStops.count >= 10)
-                }
+    // MARK: Lieux du trajet
 
-                ForEach(Array(routeStops.enumerated()), id: \.offset) { index, stop in
-                    HStack(spacing: 8) {
-                        Text("\(index + 1)")
-                            .font(.caption2.weight(.bold))
-                            .frame(width: 20, height: 20)
-                            .background(Color.purple.opacity(0.3), in: Circle())
-                        Text(stop.title)
-                            .font(.caption)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Button {
-                            guard routeStops.indices.contains(index) else { return }
-                            routeStops.remove(at: index)
-                            refreshRoute()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Retirer l'étape \(index + 1)")
-                    }
-                }
+    /// Tous les lieux après le départ, dans l'ordre : ceux de `routeStops`, puis la dernière destination.
+    private var tripPlaces: [RouteSearchSelection] {
+        routeStops + [routeEndSelection].compactMap { $0 }
+    }
 
-                if !routeStops.isEmpty {
-                    HStack {
-                        Text("Pause à chaque étape")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Picker("Pause à chaque étape", selection: $stopPauseMinutes) {
-                            Text("Aucune").tag(0)
-                            Text("2 min").tag(2)
-                            Text("5 min").tag(5)
-                            Text("15 min").tag(15)
-                            Text("30 min").tag(30)
-                            Text("1 h").tag(60)
-                            Text("2 h").tag(120)
-                            Text("3 h").tag(180)
-                            Text("4 h").tag(240)
-                        }
-                        .pickerStyle(.menu)
-                        .onChange(of: stopPauseMinutes) { _, _ in
-                            refreshRoute()
-                        }
-                    }
-                }
+    /// Numéro affiché d'une destination : les étapes ne comptent pas.
+    private func destinationNumber(_ index: Int) -> Int {
+        tripPlaces.prefix(index + 1).filter { !$0.isStep }.count
+    }
+
+    /// Heures d'arrivée prévues à chaque lieu, pauses comprises.
+    private var routeSchedule: [(arrival: Date, leave: Date)] {
+        guard routeLegs.count == tripPlaces.count else { return [] }
+        var now = scheduledDeparture ?? Date()
+        return zip(routeLegs, tripPlaces).map { leg, place in
+            let arrival = now.addingTimeInterval(leg)
+            now = place.pause.leaveDate(arrival: arrival)
+            return (arrival, now)
+        }
+    }
+
+    private func addPlace(title: String, at coordinate: CLLocationCoordinate2D, as addition: StopAddition) {
+        switch addition {
+        case .destination:
+            // La destination actuelle devient un passage ; la nouvelle est la fin du trajet.
+            if var previous = routeEndSelection {
+                previous.pause = .minutes(30)
+                routeStops.append(previous)
+            }
+            routeEndSelection = RouteSearchSelection(title: title, coordinate: coordinate)
+        case .step(let index):
+            routeStops.insert(
+                RouteSearchSelection(title: title, coordinate: coordinate, isStep: true, pause: .minutes(15)),
+                at: min(max(index, 0), routeStops.count)
+            )
+        }
+        refreshRoute()
+    }
+
+    private func removePlace(at index: Int) {
+        if routeStops.indices.contains(index) {
+            routeStops.remove(at: index)
+        } else if var last = routeStops.popLast() {
+            last.isStep = false
+            last.pause = .none
+            routeEndSelection = last
+        }
+        refreshRoute()
+    }
+
+    /// Changer une pause ne recalcule pas le trajet : seules les heures bougent.
+    private func setPause(_ pause: StopPause, at index: Int, everywhere: Bool) {
+        for i in routeStops.indices where everywhere || i == index {
+            routeStops[i].pause = pause
+        }
+    }
+
+    /// Plans répond « erreur du serveur » quand il y a la mer entre les deux : impossible de savoir si c'est la connexion.
+    /// On propose donc l'avion, et « Réessayer » est toujours à côté.
+    private func routeProblemText(_ error: Error, mode: TravelMode, several: Bool) -> String {
+        if several { return "Un des lieux n'est pas joignable comme ça. Change de transport, ou retire-le." }
+        return mode.followsRoads ? "Pas de route trouvée. Essaie l'avion ou le bateau." : "Aucun trajet trouvé. Essaie un autre lieu."
+    }
+
+    /// Départ, destinations et étapes, l'un sous l'autre.
+    private var placesList: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Circle().fill(Color.green).frame(width: 10, height: 10).frame(width: 22)
+                Text(routeStartSelection?.title ?? "Départ").font(.subheadline).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 32)
+            ForEach(Array(tripPlaces.enumerated()), id: \.offset) { index, place in
+                placeRow(index, place)
             }
         }
+    }
+
+    private func placeRow(_ index: Int, _ place: RouteSearchSelection) -> some View {
+        HStack(spacing: 10) {
+            Group {
+                if place.isStep {
+                    Image(systemName: "cup.and.saucer.fill").font(.caption2).foregroundStyle(.purple)
+                } else {
+                    Text("\(destinationNumber(index))").font(.caption2.weight(.heavy)).foregroundStyle(.black)
+                        .frame(width: 20, height: 20).background(Color.accentColor, in: Circle())
+                }
+            }
+            .frame(width: 22)
+            Text(place.title)
+                .font(place.isStep ? .subheadline : .subheadline.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if index < routeStops.count {
+                Button { editedPause = EditedPause(id: index) } label: {
+                    HStack(spacing: 4) {
+                        Text(place.pause.label)
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .frame(minHeight: 28)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .foregroundStyle(.primary)
+                .layoutPriority(1)
+            }
+            if tripPlaces.count > 1 {
+                Button { removePlace(at: index) } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.primary.opacity(0.6)).frame(width: 28, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Retirer \(place.title)")
+            }
+        }
+        .frame(minHeight: 36)
+    }
+
+    private var placesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if tripPlaces.count > 4 {
+                ScrollView { placesList }.frame(height: 32 + 36 * 3.5)
+            } else {
+                placesList
+            }
+            HStack(spacing: 8) {
+                Button {
+                    premium("Plusieurs destinations", "itinerary_pro") { stopAddition = .destination }
+                } label: { addLabel("Destination") }
+                let destinations = tripPlaces.indices.filter { !tripPlaces[$0].isStep }
+                if destinations.count > 1 {
+                    // Plusieurs destinations : on demande avant laquelle s'arrêter.
+                    Menu {
+                        ForEach(destinations, id: \.self) { index in
+                            Button("Avant \(tripPlaces[index].title)") {
+                                premium("Les étapes", "itinerary_pro") { stopAddition = .step(before: index) }
+                            }
+                        }
+                    } label: { addLabel("Étape en route") }
+                } else {
+                    Button {
+                        premium("Les étapes", "itinerary_pro") { stopAddition = .step(before: routeStops.count) }
+                    } label: { addLabel("Étape en route") }
+                }
+            }
+            .buttonStyle(PressableButtonStyle())
+            .foregroundStyle(.primary)
+            .disabled(isBusy || routeStops.count >= 10)
+        }
+    }
+
+    private func addLabel(_ title: String) -> some View {
+        Label(account.can("itinerary_pro") ? title : "\(title) 🔒", systemImage: "plus")
+            .font(.footnote.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     /// Heure de départ : maintenant, ou à l'heure choisie (avec compte à rebours).
@@ -2967,7 +3090,7 @@ struct LocationSimulationView: View {
                 }
                 Text("Tu es déjà au point de départ. Garde l'app ouverte : le trajet démarre tout seul.")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.primary.opacity(0.6))
                     .multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     Button(action: startScheduledRouteNow) {
@@ -2996,8 +3119,8 @@ struct LocationSimulationView: View {
                     Image(systemName: "clock")
                     Text(scheduledDeparture.map { "Départ \(departureDayText($0))" } ?? "Départ : maintenant")
                     Spacer()
-                    Text(scheduledDeparture == nil ? "Choisir jour et heure" : "Modifier")
-                        .foregroundStyle(.secondary)
+                    Text(scheduledDeparture == nil ? "Programmer" : "Modifier")
+                        .foregroundStyle(Color.primary.opacity(0.6))
                 }
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 12)
@@ -3090,158 +3213,273 @@ struct LocationSimulationView: View {
         refreshRoute()
     }
 
+    /// Trois états, un seul affiché à la fois : on prépare, on attend l'heure du départ, ou on roule.
     private var routeControls: some View {
         VStack(spacing: 10) {
-            Text(routeStatusText)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            if isLoadingRoute || isPrefetchingRouteSpeeds {
-                ProgressView()
-                    .controlSize(.small)
-            } else if let routeSummaryText {
-                Text(routeSummaryText)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-
-            if !isLoadingRoute && !journeyLegs.isEmpty {
-                journeySummary
-            }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(TravelMode.allCases) { mode in
-                        let selected = mode.rawValue == travelModeRaw
-                        Button {
-                            premium(mode.title, featureKey(for: mode)) { travelModeRaw = mode.rawValue }
-                        } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: mode.systemImage)
-                                    .font(.body.weight(.semibold))
-                                    .frame(height: 20)
-                                Text(mode.title)
-                                    .font(.caption2.weight(.semibold))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                            }
-                            .foregroundStyle(selected ? Color.black : Color.primary)
-                            .frame(maxWidth: .infinity, minHeight: 54)
-                            .background(
-                                selected ? Color.accentColor : Color.primary.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        .accessibilityLabel(mode.title)
-                        // 4 modes et demi visibles : le bout du 5e montre qu'on peut faire défiler.
-                        .containerRelativeFrame(.horizontal, count: 9, span: 2, spacing: 8)
-                    }
+            if isRouteRunning {
+                runningPanel
+            } else if departureWaitTask != nil {
+                departureSection
+                realPositionButton
+            } else {
+                tripHeader
+                // Petit iPhone ou gros texte : le milieu défile, le bouton jaune reste visible.
+                ViewThatFits(in: .vertical) {
+                    tripOptions
+                    ScrollView { tripOptions }
                 }
-                .scrollTargetLayout()
+                launchButton
+                if hasActiveSimulation { realPositionButton }
             }
-            .scrollTargetBehavior(.viewAligned)
-            .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
-            .opacity(isRouteRunning ? 0.55 : 1)
-            .onChange(of: travelModeRaw) { _, _ in
-                refreshRoute()
-            }
+            // Mention légale obligatoire (ODbL), volontairement discrète.
+            routeAttributionLink
+        }
+        .onChange(of: travelModeRaw) { _, _ in
+            if !isRouteRunning { refreshRoute() }
+        }
+    }
 
-            if routeStops.isEmpty {
-                journeyOptions
-            }
-
-            stopsSection
-
-            if travelMode == .custom {
-                HStack(spacing: 10) {
-                    Slider(value: customSpeedSliderBinding, in: 1...RouteSimulationDefaults.customSpeedSliderMaxKmh, step: 1) { editing in
-                        if !editing {
-                            refreshRoute()
-                        }
+    private var tripHeader: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Ton trajet").font(.headline)
+                if let routeProblem {
+                    Text(routeProblem)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if isLoadingRoute || isPrefetchingRouteSpeeds {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("Calcul du trajet…")
                     }
-                    // Touche la vitesse pour taper la valeur exacte (jusqu'à 2 000 km/h).
-                    Button {
-                        customSpeedInput = String(Int(customSpeedKmh))
-                        showCustomSpeedPrompt = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text("\(Int(customSpeedKmh)) km/h")
-                                .font(.footnote.monospaced().weight(.semibold))
-                                .contentTransition(.numericText())
-                            Image(systemName: "pencil")
-                                .font(.caption2)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 34)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .foregroundStyle(.primary)
-                    .accessibilityLabel("Saisir la vitesse")
+                    .foregroundStyle(Color.primary.opacity(0.6))
+                } else if let routeSummaryText {
+                    Text(routeSummaryText).foregroundStyle(Color.primary.opacity(0.6))
                 }
-                .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
-
-            departureSection
-
-            if departureWaitTask == nil {
-            Button(action: launchRoute) {
-                HStack(spacing: 8) {
-                    if isBusy || isLoadingRoute || isPrefetchingRouteSpeeds {
-                        ProgressView().tint(.black)
-                    } else {
-                        Image(systemName: isRouteRunning ? "location.north.line.fill" : (scheduledDeparture != nil ? "clock.fill" : "play.fill"))
-                    }
-                    Text(isRouteRunning ? "Trajet en cours" : (scheduledDeparture != nil ? "Programmer le départ" : "Lancer le trajet"))
-                }
-                .font(.headline)
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, minHeight: 54)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .font(.footnote)
+            Spacer(minLength: 0)
+            if routeProblem != nil {
+                Button("Réessayer", action: refreshRoute).font(.footnote.weight(.semibold))
+            }
+            Button(action: resetRouteSelection) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(width: 38, height: 38)
+                    .background(Color.primary.opacity(0.08), in: Circle())
             }
             .buttonStyle(PressableButtonStyle())
-            .disabled(
-                !pairingExists ||
-                isBusy ||
-                isRouteRunning ||
-                isLoadingRoute ||
-                isPrefetchingRouteSpeeds ||
-                routePlan == nil ||
-                routePlaybackSamples.isEmpty
-            )
-            }
+            .foregroundStyle(Color.primary.opacity(0.6))
+            .disabled(isBusy)
+            .accessibilityLabel("Fermer le trajet")
+        }
+    }
 
+    private var tripOptions: some View {
+        VStack(spacing: 10) {
+            placesSection
+            modePicker
+            if routeStops.isEmpty { journeyOptions }
+            if !isLoadingRoute && !journeyLegs.isEmpty { journeySummary }
+            customSpeedControls
+            departureSection
+        }
+    }
+
+    private var modePicker: some View {
+        ScrollViewReader { proxy in
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(TravelMode.allCases) { mode in
+                    let selected = mode.rawValue == travelModeRaw
+                    Button {
+                        premium(mode.title, featureKey(for: mode)) { travelModeRaw = mode.rawValue }
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: mode.systemImage)
+                                .font(.body.weight(.semibold))
+                                .frame(height: 20)
+                            Text(mode.title)
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .foregroundStyle(selected ? Color.black : Color.primary)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(
+                            selected ? Color.accentColor : Color.primary.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel(mode.title)
+                    // 4 modes et demi visibles : le bout du 5e montre qu'on peut faire défiler.
+                    .containerRelativeFrame(.horizontal, count: 9, span: 2, spacing: 8)
+                    .id(mode.rawValue)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.viewAligned)
+        .disabled(isBusy)
+        // Le moyen choisi reste toujours visible (l'avion est au bout de la liste).
+        .onAppear { proxy.scrollTo(travelModeRaw, anchor: .center) }
+        .onChange(of: travelModeRaw) { _, mode in withAnimation { proxy.scrollTo(mode, anchor: .center) } }
+        }
+    }
+
+    @ViewBuilder
+    private var customSpeedControls: some View {
+        if travelMode == .custom {
             HStack(spacing: 10) {
-                Button(action: clear) {
-                    Label("Retour à ma vraie position", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                Slider(value: customSpeedSliderBinding, in: 1...RouteSimulationDefaults.customSpeedSliderMaxKmh, step: 1) { editing in
+                    if !editing {
+                        refreshRoute()
+                    }
+                }
+                // Touche la vitesse pour taper la valeur exacte (jusqu'à 2 000 km/h).
+                Button {
+                    customSpeedInput = String(Int(customSpeedKmh))
+                    showCustomSpeedPrompt = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("\(Int(customSpeedKmh)) km/h")
+                            .font(.footnote.monospaced().weight(.semibold))
+                            .contentTransition(.numericText())
+                        Image(systemName: "pencil")
+                            .font(.caption2)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 34)
+                    .background(Color.primary.opacity(0.08), in: Capsule())
                 }
                 .buttonStyle(PressableButtonStyle())
-                .foregroundStyle(.red)
-                .disabled(!pairingExists || isBusy || !hasActiveSimulation)
-                .opacity(hasActiveSimulation ? 1 : 0.45)
+                .foregroundStyle(.primary)
+                .accessibilityLabel("Saisir la vitesse")
+            }
+            .disabled(isBusy || isRouteRunning || departureWaitTask != nil)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+    }
 
-                Button(action: resetRouteSelection) {
-                    Label("Effacer", systemImage: "xmark")
+    private var launchButton: some View {
+        Button(action: launchRoute) {
+            HStack(spacing: 8) {
+                if isBusy || isLoadingRoute || isPrefetchingRouteSpeeds {
+                    ProgressView().tint(.black)
+                } else {
+                    Image(systemName: isRouteRunning ? "location.north.line.fill" : (scheduledDeparture != nil ? "clock.fill" : "play.fill"))
+                }
+                Text(isRouteRunning ? "Trajet en cours" : (scheduledDeparture != nil ? "Programmer le départ" : "Lancer le trajet"))
+            }
+            .font(.headline)
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(
+            !pairingExists ||
+            isBusy ||
+            isRouteRunning ||
+            isLoadingRoute ||
+            isPrefetchingRouteSpeeds ||
+            routePlan == nil ||
+            routePlaybackSamples.isEmpty
+        )
+        .opacity(routeProblem == nil ? 1 : 0.4)
+    }
+
+    private var realPositionButton: some View {
+        Button(action: clear) {
+            Label("Vraie position", systemImage: "arrow.uturn.backward")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .foregroundStyle(.red)
+        .disabled(!pairingExists || isBusy)
+        .accessibilityLabel("Retour à ma vraie position")
+    }
+
+    /// Trajet lancé : où tu vas, quand tu arrives, et comment l'arrêter. Rien d'autre.
+    private var runningPanel: some View {
+        let places = tripPlaces
+        let leg = min(routeProgress?.leg ?? 0, max(places.count - 1, 0))
+        let waiting = routeProgress?.waitingUntil
+        let target = places.indices.contains(leg) ? places[leg].title : "ta destination"
+        return VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: waiting == nil ? travelMode.systemImage : "pause.fill").foregroundStyle(Color.accentColor)
+                    Text(waiting == nil ? "En route vers \(target)" : "En pause : \(target)").lineLimit(1)
+                }
+                .font(.headline)
+                .foregroundStyle(Color.primary)
+                if let waiting {
+                    Text("Tu repars vers \(tripTimeText(waiting))")
+                } else if let arrival = arrivalAtCurrentPlace {
+                    Text("Arrivée vers \(tripTimeText(arrival))")
+                }
+                if places.indices.contains(leg + 1) {
+                    Text("Ensuite : \(places[leg + 1].title)").lineLimit(1)
+                }
+                if waiting == nil, routeLegs.indices.contains(leg), routeLegs[leg] > 0 {
+                    ProgressView(value: min(1, (routeProgress?.elapsed ?? 0) / routeLegs[leg])).padding(.top, 4)
+                }
+                Text("Garde l'app ouverte en arrière-plan, et WireGuard allumé.").font(.caption).padding(.top, 2)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.primary.opacity(0.6))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if waiting != nil {
+                Button { skipPause = true } label: {
+                    Label("Repartir maintenant", systemImage: "play.fill")
+                        .font(.headline)
+                        .foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
+            HStack(spacing: 10) {
+                Button(action: stopHere) {
+                    Label("M'arrêter ici", systemImage: "stop.fill")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(PressableButtonStyle())
                 .foregroundStyle(.primary)
-                .disabled(isBusy || isRouteRunning)
-                .opacity(isRouteRunning ? 0.45 : 1)
+                .disabled(isBusy)
+                realPositionButton
             }
-
-            // Mention légale obligatoire (ODbL), volontairement discrète.
-            routeAttributionLink
         }
+    }
+
+    private var arrivalAtCurrentPlace: Date? {
+        guard let progress = routeProgress, routeLegs.indices.contains(progress.leg) else { return nil }
+        return Date().addingTimeInterval(max(0, routeLegs[progress.leg] - progress.elapsed))
+    }
+
+    /// Arrête le trajet et garde la position là où on est.
+    private func stopHere() {
+        guard let here = displayedRouteCoordinate else { return }
+        finishRoute(at: here, name: nil)
+    }
+
+    /// Fin du trajet (arrivé ou arrêté) : on revient à l'écran simple, posé sur la position actuelle.
+    private func finishRoute(at here: CLLocationCoordinate2D, name: String?) {
+        cancelRoutePlayback(resetMarker: true)
+        LocationSimulationSession.shared.clearRoute()
+        resetRouteSelection()
+        coordinate = here
+        selectedPlaceName = name
+        startResendLoop(with: here)
     }
 
     private func simulate() {
@@ -3447,6 +3685,10 @@ struct LocationSimulationView: View {
         setRoutePlan(nil)
         cancelScheduledDeparture()
         routeStops = []
+        routeLegs = []
+        routeProgress = nil
+        routeProblem = nil
+        useTransportHubs = false
         routeStartSelection = nil
         routeEndSelection = nil
         routePlaybackSamples = []
@@ -3460,6 +3702,8 @@ struct LocationSimulationView: View {
         routeSpeedPrefetchTask?.cancel()
         setRoutePlan(nil)
         routePlaybackSamples = []
+        routeLegs = []
+        routeProblem = nil
 
         guard let routeStart = routeStartSelection?.coordinate,
               let routeEnd = routeEndSelection?.coordinate else {
@@ -3477,16 +3721,16 @@ struct LocationSimulationView: View {
             isLoadingRoute = true
             isPrefetchingRouteSpeeds = false
             let points = [routeStart] + routeStops.map(\.coordinate) + [routeEnd]
-            let pauseSeconds = TimeInterval(max(stopPauseMinutes, 0) * 60)
             let customKmh = customSpeedKmh
             routeLoadTask = Task {
                 do {
-                    let result = try await buildStopsPlan(points: points, mode: mode, customKmh: customKmh, pauseSeconds: pauseSeconds)
+                    let result = try await buildStopsPlan(points: points, mode: mode, customKmh: customKmh)
                     guard !Task.isCancelled else { return }
                     await MainActor.run {
                         guard routeRequestID == requestID else { return }
                         setRoutePlan(result.plan)
                         routePlaybackSamples = result.samples
+                        routeLegs = result.legs
                         isLoadingRoute = false
                         isPrefetchingRouteSpeeds = false
                         if let routePolyline {
@@ -3504,9 +3748,7 @@ struct LocationSimulationView: View {
                         guard routeRequestID == requestID else { return }
                         isLoadingRoute = false
                         isPrefetchingRouteSpeeds = false
-                        alertTitle = "Trajet impossible"
-                        alertMessage = "Une des étapes n'est pas joignable avec ce mode. Essaie un autre mode ou retire l'étape."
-                        showAlert = true
+                        routeProblem = routeProblemText(error, mode: mode, several: true)
                     }
                 }
             }
@@ -3547,9 +3789,7 @@ struct LocationSimulationView: View {
                         guard routeRequestID == requestID else { return }
                         isLoadingRoute = false
                         isPrefetchingRouteSpeeds = false
-                        alertTitle = "Trajet impossible"
-                        alertMessage = "Le trajet complet n'a pas pu être calculé. Vérifie ta connexion, ou désactive « Passer par \(hubKind.article) » pour un trajet direct."
-                        showAlert = true
+                        routeProblem = "Trajet pas calculé. Éteins « Passer par \(hubKind.article) », ou vérifie ta connexion."
                     }
                 }
             }
@@ -3584,6 +3824,7 @@ struct LocationSimulationView: View {
                 speedWays: [],
                 fallbackSpeedMetersPerSecond: speed
             )
+            routeLegs = [distance / speed]
             isLoadingRoute = false
             isPrefetchingRouteSpeeds = false
             if let routePolyline {
@@ -3671,6 +3912,7 @@ struct LocationSimulationView: View {
                         await MainActor.run {
                             guard routeRequestID == requestID else { return }
                             routePlaybackSamples = playbackSamples
+                            routeLegs = [playbackSamples.reduce(0) { $0 + $1.delayFromPrevious }]
                             isPrefetchingRouteSpeeds = false
                         }
                     }
@@ -3686,34 +3928,31 @@ struct LocationSimulationView: View {
                     guard routeRequestID == requestID else { return }
                     isLoadingRoute = false
                     isPrefetchingRouteSpeeds = false
-                    alertTitle = "Trajet impossible"
-                    alertMessage = "Aucun itinéraire trouvé entre ces deux lieux. Essaie un autre mode (avion ou bateau pour traverser la mer) ou d'autres adresses."
-                    showAlert = true
+                    routeProblem = routeProblemText(error, mode: mode, several: false)
                 }
             }
         }
     }
 
     private func startRoutePlayback(routeID: UUID) {
+        routeProgress = RouteProgress()
+        skipPause = false
         routePlaybackTask = Task {
             var lastSuccessfulCoordinate = routePlaybackSamples.first?.coordinate
+            var progress = RouteProgress()
 
-            for sample in routePlaybackSamples.dropFirst() {
-                try? await Task.sleep(for: .seconds(sample.delayFromPrevious))
-                guard !Task.isCancelled,
-                      LocationSimulationSession.shared.isCurrentRoute(routeID) else {
-                    return
-                }
-
-                let code = await sendLocationUpdate(for: sample.coordinate)
-                guard LocationSimulationSession.shared.isCurrentRoute(routeID) else { return }
+            /// Envoie une position. `false` : le trajet est arrêté (par toi, ou par une erreur déjà affichée).
+            func send(_ coordinate: CLLocationCoordinate2D) async -> Bool {
+                let code = await sendLocationUpdate(for: coordinate)
+                guard !Task.isCancelled, LocationSimulationSession.shared.isCurrentRoute(routeID) else { return false }
                 guard code == 0 else {
+                    let last = lastSuccessfulCoordinate
                     await MainActor.run {
                         routePlaybackTask = nil
-                        routePlaybackCoordinate = lastSuccessfulCoordinate
+                        routePlaybackCoordinate = last
                         LocationSimulationSession.shared.clearRoute()
-                        if let lastSuccessfulCoordinate {
-                            startResendLoop(with: lastSuccessfulCoordinate)
+                        if let last {
+                            startResendLoop(with: last)
                         }
                         alertTitle = "Trajet interrompu"
                         alertMessage = "Le trajet s'est arrêté (erreur \(code))."
@@ -3721,25 +3960,66 @@ struct LocationSimulationView: View {
                         locationConnectionNotice = nil
                         showAlert = true
                     }
+                    return false
+                }
+                return true
+            }
+
+            for sample in routePlaybackSamples.dropFirst() {
+                try? await Task.sleep(for: .seconds(sample.delayFromPrevious))
+                guard !Task.isCancelled,
+                      LocationSimulationSession.shared.isCurrentRoute(routeID) else {
                     return
                 }
+                guard await send(sample.coordinate) else { return }
 
                 lastSuccessfulCoordinate = sample.coordinate
+                progress.elapsed += sample.delayFromPrevious
+                let current = progress
                 await MainActor.run {
                     routePlaybackCoordinate = sample.coordinate
+                    routeProgress = current
                     LocationSimulationSession.shared.updateCoordinate(sample.coordinate)
+                }
+
+                guard let stop = sample.stopIndex else { continue }
+                // Arrivé à un lieu du trajet : on y reste le temps choisi, en continuant d'envoyer la position.
+                let leave = await MainActor.run { () -> Date in
+                    skipPause = false
+                    return (routeStops.indices.contains(stop) ? routeStops[stop].pause : .none).leaveDate(arrival: Date())
+                }
+                if leave.timeIntervalSinceNow > 0 {
+                    progress.waitingUntil = leave
+                    let waiting = progress
+                    await MainActor.run { routeProgress = waiting }
+                    var second = 0
+                    while leave.timeIntervalSinceNow > 0 {
+                        try? await Task.sleep(for: .seconds(min(1, max(0.05, leave.timeIntervalSinceNow))))
+                        guard !Task.isCancelled, LocationSimulationSession.shared.isCurrentRoute(routeID) else { return }
+                        if await MainActor.run(body: { skipPause }) { break }
+                        second += 1
+                        if second % 4 == 0 {
+                            guard await send(sample.coordinate) else { return }
+                        }
+                    }
+                }
+                progress = RouteProgress(leg: progress.leg + 1)
+                let next = progress
+                await MainActor.run {
+                    skipPause = false
+                    routeProgress = next
                 }
             }
 
+            let end = lastSuccessfulCoordinate
             await MainActor.run {
                 guard LocationSimulationSession.shared.isCurrentRoute(routeID) else { return }
-                routePlaybackTask = nil
-                // The route has ended; while it stays set, isRouteRunning keeps
-                // map taps, search, bookmarks and Reset disabled.
-                LocationSimulationSession.shared.clearRoute()
-                if let lastSuccessfulCoordinate {
-                    routePlaybackCoordinate = lastSuccessfulCoordinate
-                    startResendLoop(with: lastSuccessfulCoordinate)
+                // Arrivé : le trajet se ferme tout seul et la position reste sur la destination.
+                if let end {
+                    finishRoute(at: end, name: routeEndSelection?.title)
+                } else {
+                    routePlaybackTask = nil
+                    LocationSimulationSession.shared.clearRoute()
                 }
             }
         }
@@ -4014,8 +4294,8 @@ private struct RouteSearchSheet: View {
             possibilityRow(
                 icon: "flag.fill",
                 tint: .orange,
-                title: "Ajouter des étapes",
-                detail: "Passe chez un pote ou au McDo avant d'arriver."
+                title: "Ajouter des destinations et des étapes",
+                detail: "Passe chez un pote ou au McDo, reste le temps que tu veux, puis repars."
             )
             possibilityRow(
                 icon: "clock.fill",
@@ -4352,20 +4632,20 @@ struct BookmarksView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Liste", selection: $tab) {
-                    Text("Mes adresses").tag(0)
-                    Text("Destinations").tag(1)
+                    Text("Destinations").tag(0)
+                    Text("Mes favoris").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
 
                 if tab == 0 {
-                    placesList
-                } else {
                     destinationList
+                } else {
+                    placesList
                 }
             }
-            .navigationTitle(tab == 0 ? "Mes adresses" : "Destinations")
+            .navigationTitle(tab == 0 ? "Destinations" : "Mes favoris")
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showAddPlace) {
                 AddPlaceSheet { name, icon, address, coordinate in
@@ -4438,7 +4718,7 @@ struct BookmarksView: View {
                         .font(.body.weight(.semibold))
                 }
             } header: {
-                Text("Mes adresses")
+                Text("Mes favoris")
             } footer: {
                 Text("Chez un pote, ton lycée, ton resto préféré… Touche une adresse pour t'y téléporter. Elles apparaissent aussi dans Trajets. Glisse vers la gauche pour modifier ou supprimer.")
             }
@@ -4529,7 +4809,7 @@ private struct UpgradeSheet: View {
         ("gamecontroller.fill", "Manette pour avancer en direct"),
         ("airplane", "Train, avion et bateau, de porte à porte"),
         ("map", "Circuits tout prêts"),
-        ("mappin.and.ellipse", "Étapes et départ programmé"),
+        ("mappin.and.ellipse", "Destinations, étapes et départ programmé"),
         ("dot.radiowaves.left.and.right", "Micro-mouvements et retour automatique"),
     ]
 
@@ -4580,19 +4860,24 @@ private struct UpgradeSheet: View {
 /// continue de remplir tout l'écran derrière. Un simple safeAreaInset ne déplace pas cette barre.
 struct NavigationBarTopSpace: UIViewControllerRepresentable {
     let height: CGFloat
+    /// Place réservée en bas pour la barre Carte / Destinations / Trajets…
+    var bottom: CGFloat = 0
 
-    func makeUIViewController(context: Context) -> Controller { Controller(height: height) }
+    func makeUIViewController(context: Context) -> Controller { Controller(height: height, bottom: bottom) }
 
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.height = height
+        controller.bottom = bottom
         controller.apply()
     }
 
     final class Controller: UIViewController {
         var height: CGFloat
+        var bottom: CGFloat
 
-        init(height: CGFloat) {
+        init(height: CGFloat, bottom: CGFloat) {
             self.height = height
+            self.bottom = bottom
             super.init(nibName: nil, bundle: nil)
         }
 
@@ -4634,6 +4919,9 @@ struct NavigationBarTopSpace: UIViewControllerRepresentable {
             }
             if navigation.additionalSafeAreaInsets.top != height {
                 navigation.additionalSafeAreaInsets.top = height
+            }
+            if navigation.additionalSafeAreaInsets.bottom != bottom {
+                navigation.additionalSafeAreaInsets.bottom = bottom
             }
         }
     }

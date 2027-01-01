@@ -233,6 +233,8 @@ struct SettingsView: View {
                         .listRowBackground(Color.clear)
                 }
             }
+            // La barre du bas ne cache plus la fin des réglages.
+            .background(NavigationBarTopSpace(height: 0, bottom: CTLTabBar.reservedHeight))
             .navigationTitle("Réglages")
             .sheet(isPresented: $showWireGuardSetup) { WireGuardSetupView() }
             .background(KeyboardTapDismissal())

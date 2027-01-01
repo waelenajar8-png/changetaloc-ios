@@ -128,7 +128,7 @@ enum AppFeature: String, CaseIterable, Identifiable {
             NavigationStack {
                 LocationSimulationView()
                     // Descend la barre Favoris / Trajet / Circuits pour laisser la place à la pastille.
-                    .background(NavigationBarTopSpace(height: BrandPill.reservedHeight))
+                    .background(NavigationBarTopSpace(height: BrandPill.reservedHeight, bottom: CTLTabBar.reservedHeight))
             }
             // La pastille est posée tout en haut, au-dessus de la barre ; la carte reste visible derrière.
             .overlay(alignment: .top) {
