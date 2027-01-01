@@ -79,13 +79,15 @@ struct StikDebugTests {
         #expect(!message.contains("elle reste"))
     }
 
-    // Les boutons de siboot sont écrits dans la langue de l'iPhone : jamais les deux langues mélangées.
-    @Test func renewHelpNamesSibootButtonsInOneLanguage() {
+    // iPhone en français : les mots français, puis les mots anglais (un siboot d'avant le 27 déc. 2026 est resté en anglais).
+    // iPhone dans une autre langue : jamais de mots français.
+    @Test func renewHelpNamesSibootButtons() {
         let french = RenewHelp.sibootInFrench
         #expect(RenewHelp.iphone.contains(french ? "Mes apps" : "My apps"))
         #expect(RenewHelp.iphone.contains(french ? "Renouveler" : "Refresh"))
         #expect(RenewHelp.updateIphone.contains(french ? "IPA personnalisé" : "Custom .ipa"))
-        #expect(!RenewHelp.iphone.contains(french ? "My apps" : "Mes apps"))
+        #expect(RenewHelp.iphone.contains("My apps"))
+        #expect(french || !RenewHelp.iphone.contains("Mes apps"))
     }
 
     @Test func pairingRejectionIsReadFromTheNativeErrorText() {
