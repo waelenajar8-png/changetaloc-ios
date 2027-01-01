@@ -420,7 +420,7 @@ enum StopPause: Equatable {
 
     static func durationText(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" }
-        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60)"
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(String(format: "%02d", minutes % 60))"
     }
 
     /// Texte court du bouton : « Sans arrêt », « Reste 30 min », « Repart à 14:00 ».
