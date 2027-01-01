@@ -210,4 +210,30 @@ struct StikDebugTests {
         #expect(ProcessInfo.processInfo.deviceVersion(from: "Mac14,2") == nil)
     }
 
+
+    // Date de coupure : « Renouveler » dans siboot pose une nouvelle autorisation sans toucher au fichier embarqué.
+    @Test func expiryKeepsTheLatestValidDate() {
+        let launch = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        #expect(AppExpiry.best(embedded: launch + day, installed: launch + 5 * day, launchedAt: launch) == launch + 5 * day)
+        #expect(AppExpiry.best(embedded: launch + 7 * day, installed: launch - day, launchedAt: launch) == launch + 7 * day)
+        #expect(AppExpiry.best(embedded: launch - day, installed: nil, launchedAt: launch) == nil)
+        #expect(AppExpiry.best(embedded: nil, installed: nil, launchedAt: launch) == nil)
+    }
+
+    @Test func expiryReadsOnlyThisAppsProfile() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func signature(_ id: String, _ cert: String, _ days: Double) throws -> AppExpiry.Signature {
+            try #require(AppExpiry.Signature(plist: [
+                "Entitlements": ["application-identifier": id],
+                "DeveloperCertificates": [Data(cert.utf8)],
+                "ExpirationDate": now + days * 86_400,
+            ]))
+        }
+        let app = try signature("TEAM.changetaloc", "A", 1)
+        let others = [try signature("TEAM.changetaloc", "A", 5), try signature("TEAM.changetaloc", "B", 7), try signature("TEAM.autre", "A", 9)]
+        #expect(AppExpiry.latest(for: app, in: others) == now + 5 * 86_400)
+        #expect(AppExpiry.latest(for: app, in: []) == nil)
+        #expect(AppExpiry.Signature(plist: ["ExpirationDate": now]) == nil)
+    }
 }

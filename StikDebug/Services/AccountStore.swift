@@ -272,7 +272,10 @@ final class AccountStore: ObservableObject {
         guard let token = await validAccessToken() else { return }
         let sending = min(pendingSeconds, maxSecondsPerCall)
         do {
-            let json = try await post(path: "/api/app/access", body: ["seconds": sending, "iphone": Self.iphoneID()], token: token)
+            var body: [String: Any] = ["seconds": sending, "iphone": Self.iphoneID()]
+            // La vraie date de coupure (7 jours) : le site prévient au bon moment au lieu de la calculer.
+            if let expires = AppExpiry.expirationDate { body["expires"] = ISO8601DateFormatter().string(from: expires) }
+            let json = try await post(path: "/api/app/access", body: body, token: token)
             await MainActor.run {
                 self.pendingSeconds = max(self.pendingSeconds - sending, 0)
                 self.apply(json)

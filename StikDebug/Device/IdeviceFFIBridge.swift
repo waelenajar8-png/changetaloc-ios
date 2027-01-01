@@ -393,43 +393,54 @@ extension JITEnableContext {
 
     func fetchAllProfiles() throws -> [Data] {
         try IdeviceBridge.withTunnelHandles(for: self) { adapter, handshake in
-            try IdeviceBridge.withConnectedClient(
-                fallback: "Failed to connect to misagent",
-                missingClientMessage: "Misagent client was not created",
-                domain: "profiles",
-                connect: { misagent_connect_rsd(adapter, handshake, $0) },
-                cleanup: { misagent_client_free($0) }
-            ) { misagentClient in
-                var profilePointers: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
-                var profileLengths: UnsafeMutablePointer<Int>?
-                var profileCount = 0
+            try self.copyProfiles(adapter: adapter, handshake: handshake)
+        }
+    }
 
-                if let ffiError = misagent_copy_all(misagentClient, &profilePointers, &profileLengths, &profileCount) {
-                    throw IdeviceBridge.consumeFFIError(
-                        ffiError,
-                        fallback: "Failed to fetch provisioning profiles",
-                        domain: "profiles"
-                    )
-                }
+    /// Sur une connexion à part : la connexion partagée peut être libérée par une reconnexion pendant la lecture.
+    func fetchProfilesOnFreshTunnel() throws -> [Data] {
+        try withFreshDebugTunnel(hostname: "StikDebug") { adapter, handshake in
+            try self.copyProfiles(adapter: adapter, handshake: handshake)
+        }
+    }
 
-                defer {
-                    if let profilePointers, let profileLengths {
-                        misagent_free_profiles(profilePointers, profileLengths, profileCount)
-                    }
-                }
+    private func copyProfiles(adapter: OpaquePointer, handshake: OpaquePointer) throws -> [Data] {
+        try IdeviceBridge.withConnectedClient(
+            fallback: "Failed to connect to misagent",
+            missingClientMessage: "Misagent client was not created",
+            domain: "profiles",
+            connect: { misagent_connect_rsd(adapter, handshake, $0) },
+            cleanup: { misagent_client_free($0) }
+        ) { misagentClient in
+            var profilePointers: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
+            var profileLengths: UnsafeMutablePointer<Int>?
+            var profileCount = 0
 
-                guard let profilePointers, let profileLengths else { return [] }
-
-                var result: [Data] = []
-                result.reserveCapacity(profileCount)
-
-                for index in 0..<profileCount {
-                    guard let bytes = profilePointers[index] else { continue }
-                    result.append(Data(bytes: bytes, count: profileLengths[index]))
-                }
-
-                return result
+            if let ffiError = misagent_copy_all(misagentClient, &profilePointers, &profileLengths, &profileCount) {
+                throw IdeviceBridge.consumeFFIError(
+                    ffiError,
+                    fallback: "Failed to fetch provisioning profiles",
+                    domain: "profiles"
+                )
             }
+
+            defer {
+                if let profilePointers, let profileLengths {
+                    misagent_free_profiles(profilePointers, profileLengths, profileCount)
+                }
+            }
+
+            guard let profilePointers, let profileLengths else { return [] }
+
+            var result: [Data] = []
+            result.reserveCapacity(profileCount)
+
+            for index in 0..<profileCount {
+                guard let bytes = profilePointers[index] else { continue }
+                result.append(Data(bytes: bytes, count: profileLengths[index]))
+            }
+
+            return result
         }
     }
 

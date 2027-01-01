@@ -3,7 +3,7 @@ import SwiftUI
 import UserNotifications
 
 /// Date à laquelle l'app cesse de s'ouvrir (signature gratuite Apple de 7 jours).
-/// Lue dans le fichier d'installation embarqué dans l'app, pour prévenir le client avant qu'il soit bloqué.
+/// Lue dans le fichier embarqué dans l'app et dans l'iPhone, pour prévenir le client avant qu'il soit bloqué.
 /// Comment renouveler (7 jours) ou mettre à jour l'app : sur l'iPhone avec siboot (iOS 27), ou avec l'assistant sur ordinateur.
 /// L'app ne sait pas comment elle a été installée : on donne les deux, l'iPhone d'abord.
 enum RenewHelp {
@@ -30,16 +30,88 @@ enum RenewHelp {
 }
 
 enum AppExpiry {
-    static let expirationDate: Date? = {
+    /// Ce qu'Apple a signé pour cette app : son identifiant complet, ses certificats, sa date de coupure.
+    struct Signature {
+        let appID: String
+        let certificates: Set<Data>
+        let expiration: Date
+
+        init?(plist: [String: Any]) {
+            guard let entitlements = plist["Entitlements"] as? [String: Any],
+                  let appID = entitlements["application-identifier"] as? String,
+                  let expiration = plist["ExpirationDate"] as? Date else { return nil }
+            self.appID = appID
+            self.certificates = Set(plist["DeveloperCertificates"] as? [Data] ?? [])
+            self.expiration = expiration
+        }
+    }
+
+    /// Lue dans le fichier embarqué : la date du jour où l'app a été installée.
+    private static let embedded: Signature? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let data = try? Data(contentsOf: url) else { return nil }
-        // Le fichier est signé : la liste de propriétés lisible se trouve entre <?xml et </plist>.
-        guard let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return nil }
-        let plistData = data.subdata(in: start.lowerBound..<end.upperBound)
-        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any] else { return nil }
-        return plist["ExpirationDate"] as? Date
+        return signature(from: data)
     }()
+
+    private static let installedKey = "ctl-expiry-installed"
+    private static let launchedAt = Date()
+    private static let lock = NSLock()
+    private static var lastRead: Date?
+
+    /// « Renouveler » dans siboot ne réinstalle pas l'app : il pose une nouvelle autorisation dans l'iPhone, et le fichier
+    /// embarqué garde l'ancienne date (lu dans son code, `refresh_profile`, 1er janv. 2027). On garde donc la plus lointaine des
+    /// deux. Date déjà passée au lancement alors que l'app s'ouvre : elle est fausse, on ne dit rien.
+    static var expirationDate: Date? {
+        best(embedded: embedded?.expiration, installed: UserDefaults.standard.object(forKey: installedKey) as? Date, launchedAt: launchedAt)
+    }
+
+    static func best(embedded: Date?, installed: Date?, launchedAt: Date) -> Date? {
+        guard let date = [embedded, installed].compactMap({ $0 }).max(), date > launchedAt else { return nil }
+        return date
+    }
+
+    static func signature(from data: Data) -> Signature? {
+        guard let plistData = try? CMSDecoderHelper.decodeCMSData(data),
+              let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any] else { return nil }
+        return Signature(plist: plist)
+    }
+
+    /// La date la plus lointaine parmi les autorisations posées pour cette app, avec le même certificat.
+    static func latest(for app: Signature, in profiles: [Signature]) -> Date? {
+        profiles
+            .filter { $0.appID == app.appID && (app.certificates.isEmpty || !app.certificates.isDisjoint(with: $0.certificates)) }
+            .map(\.expiration)
+            .max()
+    }
+
+    /// Lit la vraie date dans l'iPhone, une fois la connexion établie. Au plus une fois par heure, jamais pendant une
+    /// téléportation, sur sa propre connexion : un échec ne change rien pour le client.
+    static func readFromDevice() {
+        guard let app = embedded, !LocationSimulationSession.shared.isActive else { return }
+        lock.lock()
+        let recent = lastRead.map { Date().timeIntervalSince($0) < 3600 } ?? false
+        if !recent { lastRead = Date() }
+        lock.unlock()
+        guard !recent else { return }
+
+        DispatchQueue.global(qos: .utility).async {
+            guard let profiles = try? JITEnableContext.shared.fetchProfilesOnFreshTunnel(),
+                  let date = latest(for: app, in: profiles.compactMap(signature(from:))) else {
+                lock.lock()
+                lastRead = nil // on réessaie à la prochaine connexion
+                lock.unlock()
+                return
+            }
+            DispatchQueue.main.async {
+                let before = expirationDate
+                UserDefaults.standard.set(date, forKey: installedKey)
+                guard expirationDate != before else { return }
+                AppExpiryUpdates.shared.objectWillChange.send()
+                rescheduleReminders()
+                AccountStore.shared.refreshAccess() // le site apprend la nouvelle date tout de suite
+            }
+        }
+    }
 
     /// Jours entiers restants (0 = expire aujourd'hui).
     static func daysLeft(now: Date = Date()) -> Int? {
@@ -56,12 +128,19 @@ enum AppExpiry {
 
     /// Rappels la veille et 2 h avant : renouveler (siboot sur l'iPhone, ou l'assistant).
     static func scheduleReminders() {
-        guard let expirationDate else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            if granted { rescheduleReminders() }
+        }
+    }
+
+    /// Sans demander l'autorisation : sert aussi quand la date change après un renouvellement (l'ancien rappel serait faux).
+    private static func rescheduleReminders() {
         let center = UNUserNotificationCenter.current()
         let ids = ["ctl-expiry-24h", "ctl-expiry-2h"]
         center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
+        guard let expirationDate else { return }
+        center.getNotificationSettings { settings in
+            guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
             let reminders: [(String, TimeInterval, String)] = [
                 (ids[0], 24 * 3600, "Ton app se coupe demain"),
                 (ids[1], 2 * 3600, "Ton app se coupe dans 2 h"),
@@ -80,10 +159,17 @@ enum AppExpiry {
     }
 }
 
+/// Prévient les écrans ouverts quand la date de coupure change.
+final class AppExpiryUpdates: ObservableObject {
+    static let shared = AppExpiryUpdates()
+    private init() {}
+}
+
 /// Pastille affichée en haut de la carte quand il reste 2 jours ou moins.
 /// Ton rassurant : c'est un geste d'une minute, pas un problème.
 struct ExpiryBadge: View {
     @State private var expanded = false
+    @ObservedObject private var updates = AppExpiryUpdates.shared
 
     private var title: String {
         switch AppExpiry.daysLeft() ?? 0 {

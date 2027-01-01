@@ -118,6 +118,7 @@ final class TunnelManager: ObservableObject {
             setConnectionNotice(notice)
             LogManager.shared.addInfoLog("Tunnel connected successfully")
             mountDeveloperDiskImageIfNeeded()
+            AppExpiry.readFromDevice()
         case .failure(let error):
             setConnectionNotice(nil)
             lastDiagnosis = diagnosis
