@@ -7,7 +7,7 @@ permissions:
 jobs:
   essai:
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: maxim-lobanov/setup-xcode@v1
@@ -24,24 +24,41 @@ jobs:
           cd "$RUNNER_TEMP/em_proxy"
           IPHONEOS_DEPLOYMENT_TARGET=17.4 BINDGEN_EXTRA_CLANG_ARGS="--sysroot=$(xcrun --sdk iphonesimulator --show-sdk-path)" cargo +1.98.1 build --release --target aarch64-apple-ios-sim
           cp target/aarch64-apple-ios-sim/release/libem_proxy.a "$GITHUB_WORKSPACE/StikDebug/idevice/libem_proxy.a"
-      - name: Choisir un iPhone
+      - name: Scénarios d'essai
+        run: python3 outils/essai_ecrans.py
+      - name: Choisir les iPhone
         run: |
-          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')][-1])")
-          echo "SIM=$id" >> "$GITHUB_ENV"; xcrun simctl list devices available | grep "$id"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
+          xcrun simctl list runtimes | tail -3
+          python3 - >> "$GITHUB_ENV" <<'E'
+          import json,subprocess
+          d=json.loads(subprocess.check_output("xcrun simctl list devices available -j",shell=True))["devices"]
+          r=[k for k in sorted(d) if "iOS" in k and d[k]][-1]; l=[x for x in d[r] if x["name"].startswith("iPhone")]
+          print("SIM="+l[-1]["udid"]); petit=""
+          for t in ("iPhone-SE-3rd-generation","iPhone-12-mini","iPhone-13-mini","iPhone-16e"):
+              c=subprocess.run(f"xcrun simctl create Petit com.apple.CoreSimulator.SimDeviceType.{t} {r}",shell=True,capture_output=True,text=True)
+              if c.returncode==0: petit=c.stdout.strip(); print("PETIT_NOM="+t); break
+          print("PETIT="+petit)
+          E
+          grep -E "SIM|PETIT" "$GITHUB_ENV"
       - name: Construire
         run: |
-          xcodebuild build -project StikDebug.xcodeproj -scheme StikDebug -configuration Debug -destination "id=$SIM" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep error: build.log | head; exit 1; }
-      - name: Démarrage de l'app, 3 fois
+          xcodebuild build -project StikDebug.xcodeproj -scheme StikDebug -configuration Debug -destination "id=$SIM" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -40; exit 1; }
+      - name: Écrans
         run: |
           set +e
-          app=$(find build/Build/Products -name StikDebug.app -maxdepth 3 | head -1)
-          xcrun simctl shutdown "$SIM"; sleep 5; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null; sleep 20
-          for e in 1 2 3; do xcrun simctl install "$SIM" "$app" && echo "INSTALLEE" && break; sleep 20; done
-          for i in 1 2 3; do
-            pid=$(xcrun simctl launch --terminate-running-process "$SIM" com.stik.stikdebug -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $2}'); sleep 25
-            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "DEMARRAGE $i OK"; else echo "DEMARRAGE $i FERMEE pid=$pid"; fi
+          app=$(find build/Build/Products -name StikDebug.app -maxdepth 3 | head -1); B=com.stik.stikdebug
+          photo() { xcrun simctl io "$1" screenshot e.png >/dev/null 2>&1; sips -Z 1000 -s format jpeg -s formatOptions 50 e.png --out e.jpg >/dev/null; echo "IMAGE_DEBUT $2"; base64 -b 200 -i e.jpg; echo "IMAGE_FIN"; }
+          lance() { SIMCTL_CHILD_ESSAI=$2 xcrun simctl launch --terminate-running-process "$1" $B -AppleLanguages "(fr)" -AppleLocale fr_FR -didShowWelcomeGuide YES >/dev/null; }
+          for S in $SIM $PETIT; do
+            xcrun simctl boot "$S"; xcrun simctl bootstatus "$S" >/dev/null; sleep 20
+            for e in 1 2 3; do xcrun simctl install "$S" "$app" && break; sleep 20; done
+            n=grand; [ "$S" = "$PETIT" ] && n=petit
+            lance $S 0; sleep 25
+            for c in 1 2 3 4 5 6 7 8 10 11; do lance $S $c; sleep 24; photo $S "$n-$c"; done
+            if [ $n = grand ]; then
+              (xcrun simctl spawn "$S" log stream --style compact --predicate 'eventMessage CONTAINS "ESSAI9"' > j.log &) ; sleep 2
+              lance $S 9; sleep 22; photo $S "$n-9a"; sleep 12; photo $S "$n-9b"; sleep 45; photo $S "$n-9c"; grep -o "ESSAI9.*" j.log | uniq -c
+            fi
+            xcrun simctl shutdown "$S"
           done
-          xcrun simctl io "$SIM" screenshot e.png && sips -Z 900 -s format jpeg -s formatOptions 45 e.png --out e.jpg > /dev/null
-          echo "IMAGE_DEBUT"; base64 -b 200 -i e.jpg; echo "IMAGE_FIN"
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i stik && head -c 6000 ~/Library/Logs/DiagnosticReports/StikDebug* || echo "AUCUN RAPPORT DE FERMETURE"
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i stik || echo "AUCUN RAPPORT DE FERMETURE"

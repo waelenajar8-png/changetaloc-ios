@@ -403,8 +403,129 @@ struct CircuitsSheet: View {
 
 // MARK: - Étapes et départ programmé.
 
-/// Recherche d'un lieu à ajouter comme étape du trajet.
+/// Combien de temps on reste à un lieu du trajet avant de repartir.
+enum StopPause: Equatable {
+    case none
+    case minutes(Int)
+    /// Repartir à une heure précise (tout de suite si on arrive après).
+    case until(Date)
+
+    func leaveDate(arrival: Date) -> Date {
+        switch self {
+        case .none: return arrival
+        case .minutes(let minutes): return arrival.addingTimeInterval(TimeInterval(minutes) * 60)
+        case .until(let date): return max(arrival, date)
+        }
+    }
+
+    static func durationText(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60)"
+    }
+
+    /// Texte court du bouton : « Sans arrêt », « Reste 30 min », « Repart à 14:00 ».
+    var label: String {
+        switch self {
+        case .none: return "Sans arrêt"
+        case .minutes(let minutes): return "Reste \(Self.durationText(minutes))"
+        case .until(let date): return "Repart \(tripTimeText(date))"
+        }
+    }
+}
+
+/// « 20:49 », « demain 02:10 » ou « sam. 2 janv. 02:10 ».
+func tripTimeText(_ date: Date) -> String {
+    let time = date.formatted(date: .omitted, time: .shortened)
+    if Calendar.current.isDateInToday(date) { return time }
+    if Calendar.current.isDateInTomorrow(date) { return "demain \(time)" }
+    return "\(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(Locale(identifier: "fr_FR")))) \(time)"
+}
+
+/// Choix de la pause à un lieu : une durée, ou l'heure à laquelle on repart.
+struct StopPauseSheet: View {
+    let place: String
+    let arrival: Date?
+    let canApplyEverywhere: Bool
+    let onSave: (StopPause, Bool) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var pause: StopPause
+    @State private var hour: Date
+    @State private var everywhere = false
+
+    init(place: String, initial: StopPause, arrival: Date?, canApplyEverywhere: Bool, onSave: @escaping (StopPause, Bool) -> Void) {
+        self.place = place
+        self.arrival = arrival
+        self.canApplyEverywhere = canApplyEverywhere
+        self.onSave = onSave
+        _pause = State(initialValue: initial)
+        if case .until(let date) = initial {
+            _hour = State(initialValue: date)
+        } else {
+            _hour = State(initialValue: (arrival ?? Date()).addingTimeInterval(3600))
+        }
+    }
+
+    private var isHour: Bool {
+        if case .until = pause { return true }
+        return false
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    row("Je ne m'arrête pas", .none)
+                    ForEach([15, 30, 60, 120, 240, 480], id: \.self) { minutes in
+                        row("Je reste \(StopPause.durationText(minutes))", .minutes(minutes))
+                    }
+                } header: {
+                    if let arrival { Text("Tu arrives vers \(tripTimeText(arrival))") }
+                }
+                Section {
+                    Button { pause = .until(hour) } label: { line("Je repars à une heure précise", selected: isHour) }
+                        .buttonStyle(.plain)
+                    if isHour {
+                        DatePicker("Repartir", selection: $hour, in: Date()...Date().addingTimeInterval(7 * 24 * 3600))
+                            .onChange(of: hour) { _, value in pause = .until(value) }
+                    }
+                } footer: {
+                    if isHour, let arrival, hour < arrival {
+                        Text("Tu arrives après cette heure : tu repartiras tout de suite.")
+                    }
+                }
+                if canApplyEverywhere && !isHour {
+                    Section { Toggle("Pareil à chaque arrêt", isOn: $everywhere) }
+                }
+            }
+            .navigationTitle(place)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Valider") { onSave(pause, everywhere && !isHour) }.fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ value: StopPause) -> some View {
+        Button { pause = value } label: { line(title, selected: pause == value) }
+            .buttonStyle(.plain)
+    }
+
+    private func line(_ title: String, selected: Bool) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if selected { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor) }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Recherche d'un lieu à ajouter au trajet : une destination de plus, ou une étape en route.
 struct StopSearchSheet: View {
+    var isStep = false
     let onSelect: (String, CLLocationCoordinate2D) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var completer = LocationSearchCompleter()
@@ -429,7 +550,18 @@ struct StopSearchSheet: View {
                             if let first = completer.results.first { resolve(first) }
                         }
                 } footer: {
-                    Text("Le trajet passera par ce lieu, dans l'ordre où tu ajoutes les étapes.")
+                    Text(isStep ? "Un arrêt en route : un café, une station, chez un pote…" : "Tu iras là ensuite, après ta destination actuelle.")
+                }
+
+                if query.isEmpty && !isResolving {
+                    let places = SavedPlace.load()
+                    if !places.isEmpty {
+                        Section("Mes favoris") {
+                            ForEach(places) { place in
+                                Button { onSelect(place.name, place.coordinate) } label: { Label(place.name, systemImage: place.icon) }
+                            }
+                        }
+                    }
                 }
 
                 if isResolving {
@@ -474,7 +606,7 @@ struct StopSearchSheet: View {
                     }
                 }
             }
-            .navigationTitle("Ajouter une étape")
+            .navigationTitle(isStep ? "Ajouter une étape" : "Ajouter une destination")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -1330,7 +1462,7 @@ struct AddPlaceSheet: View {
                 } header: {
                     Text("Adresse")
                 } footer: {
-                    Text("Elle reste sur ton iPhone. Tu la retrouves dans Favoris et dans les trajets.")
+                    Text("Elle reste sur ton iPhone. Tu la retrouves dans Destinations › Mes favoris, et dans les trajets.")
                 }
             }
             .navigationTitle(title)
