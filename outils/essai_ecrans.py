@@ -5,7 +5,14 @@ def ed(f, pairs):
         assert s.count(a) == 1, (f, s.count(a), a[:80]); s = s.replace(a, b)
     open(f, "w").write(s)
 ed("StikDebug/Services/AccountStore.swift", [("    func start() {\n", "    func start() {\n        state = .allowed; status = \"active\"; return\n")])
+import glob, re
+for f in glob.glob("StikDebug/**/*.swift", recursive=True):
+    t = open(f).read(); u = re.sub(r"\b\w+\??\.request(Always|WhenInUse)Authorization\(\)", "()", t)
+    if u != t: open(f, "w").write(u)
+ed("StikDebug/Services/AppExpiry.swift", [("    static func scheduleReminders() {\n", "    static func scheduleReminders() {\n        if true { return }\n")])
 ed("StikDebug/Views/MapSelectionView.swift", [
+    ("            if locationConnectionNotice != nil || !isDeviceConnected || showConnectedStatus || tunnel.connectionNotice != nil {", "            if false {"),
+    ("        let noRoute = (error as? MKError)?.code == .directionsNotFound\n", "        let noRoute = (error as? MKError)?.code == .directionsNotFound; NSLog(\"ESSAI9 erreur=%@\", String(describing: error))\n"),
     ("        let code = simulate_location(deviceIP, coordinate.latitude, coordinate.longitude, pairingFilePath)\n", "        let code: Int32 = 0\n"),
     ("        FileManager.default.fileExists(atPath: pairingFilePath)\n", "        true\n"),
     ("        .onAppear {\n            loadBookmarks()\n", "        .onAppear {\n            essai()\n            loadBookmarks()\n"),

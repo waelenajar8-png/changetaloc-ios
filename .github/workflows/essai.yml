@@ -57,15 +57,15 @@ jobs:
           lance() { SIMCTL_CHILD_ESSAI=$2 xcrun simctl launch --terminate-running-process "$1" $B -AppleLanguages "(fr)" -AppleLocale fr_FR -didShowWelcomeGuide YES >/dev/null; }
           df -h . | tail -1; whoami; pwd
           for S in $SIM $PETIT; do
-            xcrun simctl boot "$S"; xcrun simctl bootstatus "$S" >/dev/null; sleep 20
+            xcrun simctl boot "$S"; xcrun simctl bootstatus "$S" >/dev/null; sleep 20; xcrun simctl ui "$S" appearance dark
             for e in 1 2 3; do xcrun simctl install "$S" "$app" && break; sleep 20; done
-            n=grand; [ "$S" = "$PETIT" ] && n=petit
-            lance $S 0; sleep 25
-            for c in 1 2 3 4 5 6 7 8 10 11; do lance $S $c; sleep 24; photo $S "$n-$c"; done
+            xcrun simctl privacy "$S" grant location-always $B; n=grand; [ "$S" = "$PETIT" ] && n=petit
+            (xcrun simctl spawn "$S" log stream --style compact --predicate 'eventMessage CONTAINS "ESSAI9"' > j-$n.log &); lance $S 0; sleep 25
+            for c in 1 2 3 4 5 6 7 8 10 11; do lance $S $c; sleep 17; photo $S "$n-$c"; done
             if [ $n = grand ]; then
               (xcrun simctl spawn "$S" log stream --style compact --predicate 'eventMessage CONTAINS "ESSAI9"' > j.log &) ; sleep 2
-              lance $S 9; sleep 22; photo $S "$n-9a"; sleep 12; photo $S "$n-9b"; sleep 45; photo $S "$n-9c"; grep -o "ESSAI9.*" j.log | uniq -c
+              lance $S 9; sleep 20; photo $S "$n-9a"; sleep 12; photo $S "$n-9b"; sleep 45; photo $S "$n-9c"; grep -o "ESSAI9.*" j.log | uniq -c
             fi
-            xcrun simctl shutdown "$S"
+            grep -o "ESSAI9 erreur.*" j-$n.log | cut -c1-300; xcrun simctl shutdown "$S"
           done
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i stik || echo "AUCUN RAPPORT DE FERMETURE"
