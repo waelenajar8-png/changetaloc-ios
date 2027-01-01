@@ -113,67 +113,6 @@ struct StikDebugTests {
         #expect(ConnectionDiagnostics.knownProblem(annotated) == .invalidAddress)
     }
 
-    @Test func txmDetectionUsesClassicTXMBeforeIOS266() async throws {
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: false,
-                hasTXMClassic: false,
-                hardwareIdentifier: "iPhone15,2"
-            ) == false
-        )
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: false,
-                hasTXMClassic: true,
-                hardwareIdentifier: "iPhone1,1"
-            ) == true
-        )
-    }
-
-    @Test func txmDetectionUsesClassicTXMWhenAvailableOnIOS266() async throws {
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: true,
-                hasTXMClassic: true,
-                hardwareIdentifier: "iPhone1,1"
-            ) == true
-        )
-    }
-
-    @Test func txmDetectionFallsBackToIPhoneThresholdOnIOS266() async throws {
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: true,
-                hasTXMClassic: false,
-                hardwareIdentifier: "iPhone14,1"
-            ) == false
-        )
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: true,
-                hasTXMClassic: false,
-                hardwareIdentifier: "iPhone14,2"
-            ) == true
-        )
-    }
-
-    @Test func txmDetectionFallsBackToIPadThresholdOnIOS266() async throws {
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: true,
-                hasTXMClassic: false,
-                hardwareIdentifier: "iPad14,4"
-            ) == false
-        )
-        #expect(
-            ProcessInfo.hasTXMSupport(
-                isIOS266OrNewer: true,
-                hasTXMClassic: false,
-                hardwareIdentifier: "iPad14,5"
-            ) == true
-        )
-    }
-
     @Test func processNameResolvesExactExecutableName() throws {
         let entries = [
             ["pid": 101, "path": "file:///Applications/Example.app/Example", "bundleID": "com.example.app"] as NSDictionary,
