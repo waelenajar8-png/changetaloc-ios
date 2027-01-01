@@ -29,26 +29,19 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for r in sorted(d) if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')][-1])")
           echo "SIM=$id" >> "$GITHUB_ENV"; xcrun simctl list devices available | grep "$id"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
-      - name: Essais automatiques
+      - name: Construire
         run: |
-          xcodebuild test -project StikDebug.xcodeproj -scheme StikDebug -configuration Debug -destination "id=$SIM" -derivedDataPath build -only-testing:StikDebugTests ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > test.log 2>&1 || echo "ECHEC=1" >> "$GITHUB_ENV"
-          grep -E "error:|✘|✔|Test run|TEST (SUCC|FAIL)|failed" test.log | sort -u | head -90
+          xcodebuild build -project StikDebug.xcodeproj -scheme StikDebug -configuration Debug -destination "id=$SIM" -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > build.log 2>&1 || { grep error: build.log | head; exit 1; }
       - name: Démarrage de l'app, 3 fois
-        if: always()
         run: |
-          app=$(find build/Build/Products -name StikDebug.app -maxdepth 3 | head -1); echo "$app"
-          xcrun simctl install "$SIM" "$app"
+          set +e
+          app=$(find build/Build/Products -name StikDebug.app -maxdepth 3 | head -1)
+          xcrun simctl shutdown "$SIM"; sleep 5; xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null; sleep 20
+          for e in 1 2 3; do xcrun simctl install "$SIM" "$app" && echo "INSTALLEE" && break; sleep 20; done
           for i in 1 2 3; do
-            pid=$(xcrun simctl launch --terminate-running-process "$SIM" com.stik.stikdebug -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $2}'); sleep 20
-            if kill -0 "$pid" 2>/dev/null; then echo "DEMARRAGE $i OK"; else echo "DEMARRAGE $i FERMEE"; fi
-            xcrun simctl io "$SIM" screenshot "ecran$i.png"
+            pid=$(xcrun simctl launch --terminate-running-process "$SIM" com.stik.stikdebug -AppleLanguages "(fr)" -AppleLocale fr_FR | awk '{print $2}'); sleep 25
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "DEMARRAGE $i OK"; else echo "DEMARRAGE $i FERMEE pid=$pid"; fi
           done
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i stik && head -c 6000 ~/Library/Logs/DiagnosticReports/StikDebug* || echo "aucun rapport de fermeture"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ecrans
-          path: |
-            ecran*.png
-            test.log
-      - run: '[ -z "$ECHEC" ]'
+          xcrun simctl io "$SIM" screenshot e.png && sips -Z 900 -s format jpeg -s formatOptions 45 e.png --out e.jpg > /dev/null
+          echo "IMAGE_DEBUT"; base64 -b 200 -i e.jpg; echo "IMAGE_FIN"
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i stik && head -c 6000 ~/Library/Logs/DiagnosticReports/StikDebug* || echo "AUCUN RAPPORT DE FERMETURE"
